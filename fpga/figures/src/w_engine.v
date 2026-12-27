@@ -15,7 +15,7 @@ module w_engine (input clk, input si, output so);
   wire [4:0] p_idx; wire [7:0] p_q; wire [3:0] w_idx; wire [7:0] w_q, w_wd; wire w_we;
   wire ans_clr, ans_we; wire [39:0] ans;
   wire mode_wr, cpu_hit, e2start; wire [2:0] e2mode; wire e2drawn;
-  scld2_engine u_e2 (.clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .bank_in(bank_in), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata), .cpu_hit(cpu_hit),
+  scld2_engine u_e2 (.q_req(), .q_done(1'b1), .q_we(1'b0), .q_idx(4'd0), .q_d(8'd0), .q_n(), .q_m(), .clk(clk), .rst(rst), .cpu_req(cpu_req), .cpu_we(cpu_we), .cpu_reg(cpu_reg), .cpu_wdata(cpu_wdata), .bank_in(bank_in), .cpu_ack(cpu_ack), .cpu_wait(cpu_wait), .cpu_rdata(cpu_rdata), .cpu_hit(cpu_hit),
     .mode(e2mode), .drawn(e2drawn), .set_o(), .mode_wr(mode_wr), .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(1'b0), .c_addr(c_addr), .c_row(c_row), .c_run(c_run), .c_desc(c_desc), .c_q(c_q), .any_cov(any_cov), .c_busy(c_busy), .c_cnt(c_cnt),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(1'b1), .m_rvalid(m_rvalid), .m_rdata(m_rdata), .busy(busy), .run(run), .start(e2start), .slot_v());
   wire cpu_hit_o = cpu_hit, mode_wr_o = mode_wr;

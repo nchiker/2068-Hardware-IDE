@@ -25,8 +25,9 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
   output mode_wr,          // a mode write is performed (one clock)
   output cpu_hit,          // cpu_reg is a register this front answers
   output wm_we, output [6:0] wm_a, output [7:0] wm_d,     // R5: the window-record write port, for scld2_cover
-  // R2: question $83 (touches) is answered outside (scld2_spr): its $52 write is held (q_req) until q_done, while the sixteen answer bytes are written through q_we, q_idx, q_d
-  output q_req, input q_done, input q_we, input [3:0] q_idx, input [7:0] q_d
+  // R2: questions $83 (touches) and $84 (overlap) are answered outside (scld2_spr): the $52 write is held (q_req) until q_done, while the answer bytes (16, or 2) are written through q_we, q_idx, q_d
+  output q_req, input q_done, input q_we, input [3:0] q_idx, input [7:0] q_d,
+  output [5:0] q_n, output [5:0] q_m        // $84's two sprites: parameters 0 and 1 of the register set in use
 );
   reg [2:0] mode; reg drawn, regset;
   reg [4:0] pidx0, pidx1; reg [2:0] win0, win1;
@@ -51,8 +52,9 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
   wire wait_st = rd & is52 & stpend;                      // F-131: a $52 read waits while command 3's status act is still to come
   wire wait_run = we & is41;                              // hardware only: a mode write waits for real work
   wire q83 = we & is52 & (cpu_wdata == 8'h83) & (mode != 3'd0);      // R2
-  assign q_req = cpu_req & q83 & ~busy & ~wait_sweep;
-  wire wait_q = q83 & ~q_done;
+  wire q84 = we & is52 & (cpu_wdata == 8'h84) & (mode != 3'd0);
+  assign q_req = cpu_req & (q83 | q84) & ~busy & ~wait_sweep;
+  wire wait_q = (q83 | q84) & ~q_done;
 `ifdef PLANT_NOWAIT
   wire hold = cpu_req & (((wait_busy & ~(we & is51)) & busy) | wait_sweep | (wait_run & run) | wait_st | wait_q);
 `else
@@ -124,6 +126,14 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
 
   // ---- the parameter array ----
   wire pwr = ack & we & is51;
+  // $84's two sprites: a copy of parameters 0 and 1 of each register set (no new read path into the parameter array)
+  reg [5:0] pn0 = 6'd0, pn1 = 6'd0, pm0 = 6'd0, pm1 = 6'd0;
+  always @(posedge clk) begin
+    if (rst) begin pn0 <= 6'd0; pn1 <= 6'd0; pm0 <= 6'd0; pm1 <= 6'd0; end
+    else if (pwr && pidx == 5'd0) begin if (cur) pn1 <= cpu_wdata[5:0]; else pn0 <= cpu_wdata[5:0]; end
+    else if (pwr && pidx == 5'd1) begin if (cur) pm1 <= cpu_wdata[5:0]; else pm0 <= cpu_wdata[5:0]; end
+  end
+  assign q_n = cur ? pn1 : pn0, q_m = cur ? pm1 : pm0;
   // at reset: every parameter 0 except the ROM set's papers, p27 and p30 = 7 (JS reset(): params.fill(0), then defaultColours())
   wire [7:0] pm_reset = (sweep[5:0] == 6'd59 || sweep[5:0] == 6'd62) ? 8'd7 : 8'd0;
   always @(posedge clk) if (rsweep & sweeping) pm[sweep[5:0]] <= pm_reset; else if (pwr) pm[{cur, pidx}] <= cpu_wdata;
@@ -179,19 +189,13 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
             stpend <= 1'b0;
 `endif
             if (cpu_wdata != 8'd0) begin
-`ifndef PLANT_OLDANS
-              // R5: the sprite question $84 is refused (not built yet): its answer reads as zeros, not as what the last question left
-              if (mode != 3'd0 && cpu_wdata == 8'h84) begin aindex <= 8'd0; alen <= 5'd0; end
-`endif
 `ifdef PLANT_REFUSE
               if (mode == 3'd0) ;
               else if (!cmd_valid) refused <= 1'b1;
 `else
               if (q83) begin aindex <= 8'd0; alen <= 5'd16; end      // R2: the touches are in the answer bytes now
+              else if (q84) begin aindex <= 8'd0; alen <= 5'd2; end      // the overlap's two bytes, too
               else if (mode == 3'd0 || !cmd_valid) refused <= 1'b1;
-`endif
-`ifdef PLANT_ELSE
-              if (mode != 3'd0 && cpu_wdata == 8'h84) ;   // bench-only fault (R5's first form): the else below belongs to this if, so a refused command starts the engine
 `endif
               else begin
                 cmd <= cmd_n; romset <= cur; eng_win <= win; go <= 1'b1;

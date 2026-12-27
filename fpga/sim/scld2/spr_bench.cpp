@@ -29,6 +29,7 @@ static std::deque<std::pair<long, uint32_t>> dq;
 static bool tall = false;
 static std::vector<uint16_t> pic(192 * 512, 0x1FF);
 static int line = 0, lc = 0;                       // the machine line and the clock in it
+static long held = 0, heldMax = 0;                 // clocks a $84 write is held
 
 static void tick() {
   // inputs for this clock
@@ -38,7 +39,7 @@ static void tick() {
   top->s_valid = lc & 1; top->s_line = line; top->s_col = lc >> 1; top->s_c = 0;
   while (opState == 0 && !ops.empty() && ops.front().t == 'L') { atLine = ops.front().a; atClock = ops.front().v; ops.pop_front(); }
   if (opState == 0 && opGap == 0 && (line > atLine || (line == atLine && lc >= atClock)) && !ops.empty()) {
-    if (line >= 39 && atLine < 39) { printf("FAIL the script's writes did not end before line 39\n"); exit(1); }
+    if (line >= 39 && atLine < 38) { printf("FAIL the script's writes did not end before line 39\n"); exit(1); }
     top->c_req = 1; top->c_we = ops.front().t == 'W'; top->c_reg = ops.front().a - 0x40; top->c_wdata = ops.front().v; opState = 1;
   }
   // the display's words
@@ -68,6 +69,7 @@ static void tick() {
   if (acked) { if (ops.front().t == 'R') printf("r %d\n", (int)top->c_rdata); ops.pop_front(); opState = 0; opGap = 4; top->c_req = 0; }     // the byte as the gateway takes it: the clock after the ack
   else if (opState == 0 && opGap) opGap--;
   clocks++;
+  if (opState == 1 && ops.front().t == 'W' && ops.front().a == 0x52 && ops.front().v == 0x84) { if (++held > heldMax) heldMax = held; } else held = 0;
   if (++lc == 1792) { lc = 0; if (++line == 262) line = 0; }
 }
 
@@ -99,6 +101,6 @@ int main(int argc, char** argv) {
       fwrite(pic.data(), 2, pic.size(), out); std::fill(pic.begin(), pic.end(), 0x1FF); frames++; atLine = 1; atClock = 0;
     }
   }
-  printf("late %d unfinished %d frames %ld\n", (int)top->late_lines, (int)top->sp_unfin, frames);
+  printf("late %d unfinished %d frames %ld\nheld %ld\n", (int)top->late_lines, (int)top->sp_unfin, frames, heldMax);
   fclose(out); delete top; return 0;
 }

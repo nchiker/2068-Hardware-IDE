@@ -33,7 +33,7 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
   wire m_hit, m_ack_c, m_wait_c; wire [7:0] m_rdata_c;
   wire [12:0] r_addr; wire r_re, r_we; wire [17:0] r_d, r_q; wire r_hold;
   wire [11:0] c_addr; wire c_q, c_row, c_run, c_desc, c_busy, any_cov, wm_we; wire [5:0] c_cnt; wire [6:0] wm_a; wire [7:0] wm_d; wire m_req, m_we, m_ack, m_rvalid, m_idle; wire [16:0] m_addr; wire [3:0] m_be; wire [31:0] m_wdata, m_rdata;
-  wire q_req, q_done, q_we; wire [3:0] q_idx; wire [7:0] q_d;
+  wire q_req, q_done, q_we; wire [3:0] q_idx; wire [7:0] q_d; wire [5:0] q_n, q_m;
   wire s_hit, s_ack, s_wait; wire [7:0] s_rdata; wire sp_latch, sp_on, sp_go, sp_act;
   wire lb_rd, lb_clr, lb_hide, bg_set; wire [9:0] lb_ra; wire [14:0] lb_q, lb_q2; wire [7:0] bg_live; wire [5:0] bg_num;
   // the register's address decides who answers; the engine's front is told of an access only when it is its own
@@ -42,7 +42,7 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
     .cpu_ack(e_ack), .cpu_wait(e_wait), .cpu_rdata(e_rdata), .cpu_hit(e_hit), .flip_pending(flip_pend), .mode(mode), .drawn(drawn), .set_o(set), .mode_wr(mode_wr),
     .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(r_hold), .c_addr(c_addr), .c_row(c_row), .c_run(c_run), .c_desc(c_desc), .c_q(c_q), .any_cov(any_cov), .c_busy(c_busy), .c_cnt(c_cnt), .wm_we(wm_we), .wm_a(wm_a), .wm_d(wm_d),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
-    .busy(busy), .run(run), .start(start), .slot_v(slot_v), .q_req(q_req), .q_done(q_done), .q_we(q_we), .q_idx(q_idx), .q_d(q_d));
+    .busy(busy), .run(run), .start(start), .slot_v(slot_v), .q_req(q_req), .q_done(q_done), .q_we(q_we), .q_idx(q_idx), .q_d(q_d), .q_n(q_n), .q_m(q_m));
   scld2_cover u_cover (.clk(clk), .mode(mode), .we(wm_we), .wa(wm_a), .wd(wm_d), .c_addr(c_addr), .q_row(c_row), .q_run(c_run), .q_desc(c_desc), .c_q(c_q), .any_cov(any_cov), .run_busy(c_busy), .run_cnt(c_cnt));
   // ---- the other registers and the palette
   wire g_ack, g_wait; wire [7:0] g_rdata; wire pal_we; wire [7:0] pal_wa, pal_ra; wire [23:0] pal_wd, pal_rq;
@@ -58,7 +58,7 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
   // ---- the sprites (R2)
   scld2_spr u_spr (.clk(clk), .rst(rst), .mode(mode), .mode_wr(mode_wr), .cpu_req(c_req & ~e_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata), .cpu_hit(s_hit), .cpu_ack(s_ack), .cpu_wait(s_wait), .cpu_rdata(s_rdata),
     .sp_latch(sp_latch), .sp_on(sp_on), .sp_go(sp_go), .frame_tick(frame_tick), .s_valid(s_valid), .s_line(s_line), .s_col(s_col),
-    .lb_rd(lb_rd), .lb_ra(lb_ra), .lb_clr(lb_clr), .lb_q(lb_q), .lb_q2(lb_q2), .lb_hide(lb_hide), .bg_live(bg_live), .bg_set(bg_set), .bg_num(bg_num), .q_req(q_req), .q_done(q_done), .q_we(q_we), .q_idx(q_idx), .q_d(q_d),
+    .lb_rd(lb_rd), .lb_ra(lb_ra), .lb_clr(lb_clr), .lb_q(lb_q), .lb_q2(lb_q2), .lb_hide(lb_hide), .bg_live(bg_live), .bg_set(bg_set), .bg_num(bg_num), .q_req(q_req), .q_done(q_done), .q_we(q_we), .q_idx(q_idx), .q_d(q_d), .q_n(q_n), .q_m(q_m),
     .sp_t(sp_t), .sp_b(sp_b), .sp_line(sp_line), .sp_rt(sp_rt), .clk_sd(clk_sd), .sp_rwe(sp_rwe), .sp_wa(sp_wa), .sp_rd(sd_rd), .act(sp_act), .unfin(sp_unfin));
   // ---- the records: port A is the engine's, or scld2_motion's while the engine is stopped ($5C); port B is the display's
   wire disp_act; wire rec_busy; wire [12:0] rec_a; wire [17:0] rec_q;

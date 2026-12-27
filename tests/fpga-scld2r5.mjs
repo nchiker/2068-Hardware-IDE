@@ -1,8 +1,8 @@
-// SCLD 2 rest R5 (fpga/LEAPNEXT_WINDOWS_ANSWER.md), ours, MIT. The covered cells of windows 2-7 (fpga/rtl/scld2/scld2_cover.v) against core/scld2.js, and the board's zero answer to the refused questions $83, $84.
+// SCLD 2 rest R5 (fpga/LEAPNEXT_WINDOWS_ANSWER.md), ours, MIT. The covered cells of windows 2-7 (fpga/rtl/scld2/scld2_cover.v) against core/scld2.js, and the board's refusals and the zero answer to a refused $83.
 //   node tests/fpga-scld2r5.mjs map       scld2_cover alone: 500 window sets in modes 1-6, every cell, every row and runs both ways (the row and run queries, F-211) and any_cov against the lab (window 0 cleared, the cells it left alone); planted COVOLD, COVEDGE, COVMODE, COVROW, COVRUN
 //   node tests/fpga-scld2r5.mjs engine    the engine bench (every command against the lab, windows open)
-//                                         then the refused commands (9, 13, 15, $83-$85, $FF) in modes 1-6 and 0: refused, not busy, picture unchanged, $57 zeros for $84 and the old bytes for the rest; planted ELSE, OLDANS
-//   node tests/fpga-scld2r5.mjs machine   the connected machine (board bench, SCLD2_SIM): programs that draw in window 0 and windows 2-7 in modes 1, 2, 4, 6, then ask $83, $84; planted COVEDGE, OLDANS
+//                                         then the refused commands (9, 13, 15, $83, $85, $FF) in modes 1-6 and 0: refused, not busy, picture unchanged, $57 zeros for $83 and the old bytes for the rest; planted REFUSE
+//   node tests/fpga-scld2r5.mjs machine   the connected machine (board bench, SCLD2_SIM): programs that draw in window 0 and windows 2-7 in modes 1, 2, 4, 6, then ask $83, $84; planted COVEDGE
 // A clean run of each unit passes and each planted fault is found. Exit 77 when a needed tool is missing.
 "use strict";
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
@@ -108,8 +108,8 @@ if (part === 'engine') {
 }
 
 // ---- refused commands (part of engine) ----
-// The reference is the lab, which answers $83 and $84 (there they are questions): it is given $85, a code it refuses, in their place, and the reads after them are then set to what the board must say.
-const REFUSED = [9, 13, 15, 0x84, 0x85, 0xFF];                                  // 13, the string, is a command in the lab (version 3) and not built here                        // $83 is answered by the sprites since R2 (tests/fpga-scld2r2.mjs)
+// The reference is the lab, which answers $83 (there it is a question): it is given $85, a code it refuses, in its place, and the reads after it are then set to what the board must say. ($84 is the sprites', F-230: tests/fpga-scld2r2.mjs.)
+const REFUSED = [9, 13, 15, 0x85, 0xFF];                                  // 13, the string, is a command in the lab (version 3) and not built here                        // $83 is answered by the sprites since R2 (tests/fpga-scld2r2.mjs)
 function refusedSequence() {
   const b = builder(), R = (reg) => b.R(reg), zero = new Set();                   // zero: items of $83 / $84 command writes
   for (const mode of [1, 2, 3, 4, 5, 6, 0]) {                                     // mode 0 last, so that a fault is met in a picture mode first
@@ -117,7 +117,7 @@ function refusedSequence() {
     for (const code of REFUSED) {
       b.params(0, [16, 0, 8, 0]); b.command(QCODE[13], {}); b.W(REG.aindex, 0, 20); R(REG.adata); R(REG.adata);   // an answer of 11 bytes, two of them read
       const i = b.command(code, {});
-      if (mode && (code === 0x83 || code === 0x84)) zero.add(i);
+      if (mode && code === 0x83) zero.add(i);
       R(REG.command); R(REG.adata); R(REG.adata); R(REG.adata); R(REG.aindex); R(REG.command);
     }
   }
@@ -151,7 +151,7 @@ if (part === 'engine') {
   const c = await run('');
   if (c.status !== 0 || !c.stdout.includes('RESULT fails=0')) fail('refused commands: ' + (line(c, 'FAIL') ?? 'the bench exited ' + c.status)); else console.log('refused commands, modes 1-6 and 0: ' + ref.commands.length + ' commands, no difference');
   await locked(async () => {
-    for (const plant of ['PLANT_ELSE', 'PLANT_OLDANS']) {
+    for (const plant of ['PLANT_REFUSE']) {
       const p = await run(plant);
       if (p.status === 1 && line(p, 'FAIL')) console.log('planted ' + plant + ': found (' + line(p, 'FAIL') + ')'); else fail('planted ' + plant + ' was not found');
     }
@@ -177,8 +177,7 @@ if (part === 'machine') {
     let f = 0;
     while (m.memory.ram[S.DONE] !== 0xA5) { m.runFrame(); if (++f > 3000) throw new Error('the JS reference of ' + name + ' does not end'); }
     const pal = new Uint8Array(768); for (let n = 0; n < 256; n++) pal.set(v.colour(n), 3 * n);
-    // $84 (result bytes 26 to 41 of the program): the lab compares the two sprites' shapes even when neither is shown (here the filled video memory, so it answers 1); the board has no sprites and answers zeros
-    const ram = m.memory.ram.slice(0x4000, 0x10000); ram.fill(0, S.RESULTS - 0x4000 + 26, S.RESULTS - 0x4000 + 42);
+    const ram = m.memory.ram.slice(0x4000, 0x10000);
     return { video: v.ram, pal, ram, frames: f };
   };
   const difference = (bench, name, js, tag) => {
@@ -199,7 +198,7 @@ if (part === 'machine') {
   const clean = await bench();
   for (const [n, js] of refs) { const d = difference(clean, n, js, n); if (d) fail(n + ': ' + d); else console.log(n + ': results, records, video memory and palette equal to JS, no late lines'); }
   await locked(async () => {
-    for (const [plant, name] of [['PLANT_COVEDGE', 'r5-m4'], ['PLANT_OLDANS', 'r5-m1']]) {
+    for (const [plant, name] of [['PLANT_COVEDGE', 'r5-m4']]) {
       const d = difference(await bench(plant), name, refs.get(name), plant.toLowerCase());
       if (d) console.log('planted ' + plant + ': found (' + d + ')'); else fail('planted ' + plant + ' was not found');
     }

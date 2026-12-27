@@ -3,6 +3,8 @@
 //   node tests/fpga-scld2r2.mjs frame     random frames in modes 1-4: 64 records, more than 16 on a line, mirror, upside down, order, see-through, the edges, camera offsets, the second picture, "with flip",
 //                                         a mode write in the middle of a frame; planted ORDER, 17, NOCLEAR, GOSTICK, NOSWEEP
 //   node tests/fpga-scld2r2.mjs touch     $83: both kinds, hidden pixels, two frames before a read, 16 colours' $63, asked around the frame's end; a slow memory (lines not finished are counted); planted TOUCHHID, KEEPTOUCH, WALKCOPY
+//   node tests/fpga-scld2r2.mjs hit       $84: every mirror pair, the edges of the 16 x 16 reach, 16-bit coordinates, see-through, $62 as written against latched, shown bits, both register sets, asked in a
+//                                         picture full of sprites and across the line-39 copy, modes 1-6; planted HITMIR, HITLATCH, HITLOST
 //   node tests/fpga-scld2r2.mjs machine   the whole machine in modes 1-4 (the shapes fetched through the SDRAM port): results with $83, video memory and pictures against core/
 //   node tests/fpga-scld2r2.mjs load      mode 4, 16 sprites on every line of four bands, the CPU on SDRAM, engine copies and DMA into display RAM, at 1x, 4x and 8x: no late line, no unfinished sprite line;
 //                                         planted SLOWJOB (a sprite's row job held back): unfinished lines
@@ -11,13 +13,14 @@
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawnSync, spawn } from 'node:child_process';
-import { VID, SPRITE } from '../core/scld2.js';
+import { VID, SPRITE, QUESTION, SHAPE_BANK } from '../core/scld2.js';
+import { BANK_SIZE } from '../core/mapper.js';
 import { sprScene, sprBench, prng } from '../fpga/sim/scld2/spr-scene.mjs';
 import { have } from '../fpga/tools.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), OUT = ROOT + 'out/fpga/scld2r2/';
 const part = process.argv[2];
-if (!['frame', 'touch', 'machine', 'load'].includes(part)) { console.error('usage: node tests/fpga-scld2r2.mjs <frame|touch|machine|load>'); process.exit(2); }
+if (!['frame', 'touch', 'hit', 'machine', 'load'].includes(part)) { console.error('usage: node tests/fpga-scld2r2.mjs <frame|touch|hit|machine|load>'); process.exit(2); }
 if (!have('verilator')) { console.log('NOT RUN: Verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
 let failed = 0; const fail = (m) => { failed++; console.log('FAIL: ' + m); };
 const t0 = Date.now(); mkdirSync(OUT, { recursive: true });
@@ -100,6 +103,63 @@ function touchScene(seed) {
   return { s, mem };
 }
 
+// ---- hit ($84) ----
+function hitScene(seed) {
+  const r = prng(seed), mem = memory(r, 0x11), s = scene(mem, true), SHAPES = SHAPE_BANK * BANK_SIZE;
+  const shape = (p, f) => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) mem[SHAPES + p * 256 + y * 16 + x] = f(x, y); };
+  for (let p = 8; p < 14; p++) shape(p, () => r.chance(0.04) ? 1 + r.int(255) : 0);        // sparse
+  shape(14, (x, y) => (x < 8 ? 5 : y < 3 ? 9 : 0));                                       // two colours, to see through either
+  for (let k = 0; k < 16; k++) shape(16 + k, (x, y) => (y === k ? 3 : 0));                 // one row only
+  s.k.c.ram.set(mem.subarray(SHAPES, SHAPES + 32 * 256), SHAPES);                          // the lab's chip was filled before these
+  let inFrame = 0;
+  const params = (n, m) => { s.w(VID.pindex, 0); s.w(VID.pdata, n); s.w(VID.pdata, m); };
+  const answer = () => { s.w(VID.aindex, 0); for (let i = 0; i < 3; i++) s.r(VID.adata); s.r(VID.aindex); };
+  const ask = (n, m) => { params(n, m); s.w(VID.command, QUESTION.overlap); answer(); };
+  const next = () => { if (++inFrame >= 6) { s.end(); inFrame = 0; } };
+  const pair = (a, b, n = 1, m = 2) => { s.record(n, ...a); s.record(m, ...b); ask(n, m); next(); };
+  for (const mode of [2, 1, 4, 3, 5, 6]) {
+    s.mode(mode); s.ask(); s.end(true); s.w(SPRITE.see, 0);
+    // every mirror pair
+    for (let f = 0; f < 16; f++) pair([100, 80, 8 + (f % 3), 1 | ((f & 3) << 1)], [100 + r.int(7) - 3, 80 + r.int(7) - 3, 11 + (f % 3), 1 | ((f >> 2) << 1)]);
+    s.r(VID.command); s.end(); inFrame = 0;
+    if (mode !== 2) continue;
+    // the reach: full shapes (the answer is the distance alone), then sparse ones
+    for (const dx of [-16, -15, 0, 15, 16]) for (const dy of [-16, -15, 0, 15, 16]) pair([60, 60, 0, 1], [60 + dx, 60 + dy, 0, 1]);
+    for (let i = 0; i < 60; i++) { const x = r.int(400) - 100, y = r.int(300) - 60; pair([x, y, 8 + r.int(7), 1 + 2 * r.int(4)], [x + r.int(31) - 15, y + r.int(31) - 15, 8 + r.int(7), 1 + 2 * r.int(4)]); }
+    // 16-bit coordinates
+    for (const [a, b] of [[32767, -32768], [-32768, 32767], [32767, 32752], [32767, 32751], [-32768, -32753], [-32768, -32752], [-1, 0], [-8, 8], [-8, 7], [65, -65]]) { pair([a, 10, 0, 1], [b, 10, 0, 1]); pair([10, a, 0, 1], [10, b, 0, 1]); }
+    // see-through only, and $62 as last written (not yet latched)
+    for (const see of [0, 5, 9]) { s.w(SPRITE.see, see); for (const dx of [-9, 0, 7, 8, 12]) pair([50, 50, 14, 1], [50 + dx, 52, 14, 3]); pair([50, 50, 15, 1], [50, 50, 0, 1]); }
+    s.w(SPRITE.see, 0);
+    // shown bits, n = m, sprite numbers above 63
+    for (let v = 0; v < 4; v++) pair([30, 30, 0, v & 1], [33, 33, 0, v >> 1]);
+    pair([30, 30, 9, 1], [30, 30, 9, 1], 7, 7); s.record(63, 40, 40, 0, 1); s.record(5, 41, 41, 0, 1); ask(255, 69); next();
+    // the two register sets have their own parameters 0 and 1
+    s.record(1, 10, 10, 0, 1); s.record(2, 12, 12, 0, 1); s.record(3, 200, 100, 0, 1);
+    params(1, 2); s.w(VID.regset, 1); params(1, 3); s.w(VID.command, QUESTION.overlap); answer(); s.w(VID.regset, 0); s.w(VID.command, QUESTION.overlap); answer();
+    s.w(VID.regset, 1); s.w(VID.command, QUESTION.overlap); answer(); s.w(VID.regset, 0); s.end(); inFrame = 0;
+  }
+  // a picture full of sprites: 16 on every line of the top 48 lines, the question's rows made between the lines
+  for (const mode of [2, 4]) {          // not 5 or 6: with this bench's slow memory 16 sprites a line in both picture lines do not finish
+    s.mode(mode); s.ask(); s.end(true); s.w(SPRITE.see, 0); s.w(SPRITE.background, 0x11);
+    for (let n = 0; n < 48; n++) s.record(n, (n & 15) * 15, (n >> 4) * 16, n & 7, 1);
+    s.w(SPRITE.control, 3); s.ask(); s.end();
+    for (let k = 0; k < 16; k += 5) {                      // row k alone holds the hit
+      s.at(1);
+      for (let j = k; j < Math.min(16, k + 5); j++) { s.record(50, 300, 200, 16 + j, 0); s.record(51, 300, 200, 16 + j, 1); ask(50, 51); }
+      ask(50, 52);
+      s.end();
+    }
+    s.at(2); for (let j = 0; j < 8; j++) { s.record(52, 100, 100, 8 + j % 6, 1); s.record(53, 100 + j, 100 - j, 8 + (j + 1) % 6, 7); ask(52, 53); } s.end();
+    // the question runs into line 39, where the records are copied
+    s.record(54, 10, 10, 31, 1); s.record(55, 10, 10, 31, 1);
+    for (let t = 0; t < 12; t++) { s.w(SPRITE.control, 3); params(54, 55); s.script.push('L 38 ' + (1700 + 7 * t)); s.w(VID.command, QUESTION.overlap); answer(); s.end(); }
+    s.w(SPRITE.control, 0); s.ask(); s.end();
+  }
+  s.ask(); s.end();
+  return { s, mem };
+}
+
 if (part === 'machine' || part === 'load') {
   const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
   if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
@@ -122,10 +182,12 @@ if (part === 'machine' || part === 'load') {
 }
 
 const clean = await bench();
-const { s, mem } = part === 'frame' ? frameScene(0x2068) : touchScene(0x83);
+const { s, mem } = part === 'frame' ? frameScene(0x2068) : part === 'touch' ? touchScene(0x83) : hitScene(0x84);
+const tall = part === 'hit';
 {
-  const d = differ(s, run(clean.exe, part, s, mem, 60));
+  const hw = run(clean.exe, part, s, mem, 60, tall), d = differ(s, hw);
   if (d) fail(part + ': ' + d); else console.log(part + ': ' + s.frames.length + ' frames and ' + s.reads.length + ' reads equal to core/scld2.js, no late lines');
+  if (part === 'hit' && !d) { if (hw.unfinished) fail('hit: ' + hw.unfinished + ' unfinished sprite lines'); else console.log('hit: no unfinished sprite line; the longest $84 held the CPU ' + hw.held + ' machine clocks'); }
 }
 if (part === 'touch') {
   // a memory too slow for 16 sprites a line: lines are dropped and counted, nothing else goes wrong
@@ -133,8 +195,9 @@ if (part === 'touch') {
   if (hw.error || !hw.unfinished || hw.late) fail('slow memory: ' + (hw.error ?? 'unfinished ' + hw.unfinished + ', late ' + hw.late)); else console.log('slow memory: unfinished sprite lines counted (' + hw.unfinished + ')');
 }
 if (!failed && !process.argv.includes('--no-plants')) await locked(async () => {
-  for (const plant of part === 'frame' ? ['PLANT_ORDER', 'PLANT_17', 'PLANT_NOCLEAR', 'PLANT_GOSTICK', 'PLANT_NOSWEEP'] : ['PLANT_TOUCHHID', 'PLANT_KEEPTOUCH', 'PLANT_WALKCOPY']) {
-    const d = differ(s, run((await bench(plant)).exe, part + '-' + plant.toLowerCase(), s, mem, 60));
+  const PLANTS = { frame: ['PLANT_ORDER', 'PLANT_17', 'PLANT_NOCLEAR', 'PLANT_GOSTICK', 'PLANT_NOSWEEP'], touch: ['PLANT_TOUCHHID', 'PLANT_KEEPTOUCH', 'PLANT_WALKCOPY'], hit: ['PLANT_HITMIR', 'PLANT_HITLATCH', 'PLANT_HITLOST'] };
+  for (const plant of PLANTS[part]) {
+    const d = differ(s, run((await bench(plant)).exe, part + '-' + plant.toLowerCase(), s, mem, 60, tall));
     if (d) console.log('planted ' + plant + ': found (' + d + ')'); else fail('planted ' + plant + ' was not found');
   }
 });

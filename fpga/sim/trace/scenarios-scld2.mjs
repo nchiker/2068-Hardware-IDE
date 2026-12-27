@@ -669,7 +669,7 @@ function freeProgram(mode, setting) {
   return L.t;
 }
 // R5 (tests/fpga-scld2r5.mjs): windows 2-7 open (overlapping, past the picture's edge), every command in window 0 and in them, a window moved and one closed; then the sprite questions $83 and $84,
-// whose answers read as zeros after a longer answer (the lab answers them: no sprite is shown, so zeros too).
+// $83 answering zeros (no sprite is shown) and $84 the overlap of two hidden sprites.
 function windowsProgram(mode) {
   const L = list(), b = builder();
   const lo = (v) => v & 255, hi = (v) => (v >> 8) & 255;
@@ -728,7 +728,22 @@ function spriteProgram(mode) {
   L.w(0x64, 3); s.step(); askTouches(L);
   L.w(0x68, 5); L.w(0x6A, 3); L.w(0x46, 1); L.w(0x64, 7); L.frames(1); L.w(0x46, 0); s.step(); askTouches(L);
   L.w(0x64, 0); s.step();
+  askOverlaps(L);
   return L.t;
+}
+// $84 (F-230): shapes 200 and 201 made empty by GRAB (command 11) from outside the picture, then one dot each written by the CPU through slot 5 (video bank 54), and asked at once; then dx 1; then shape 201 emptied by
+// GRAB again and asked while the engine is still writing it.
+function askOverlaps(L) {
+  const grab = (shape) => { L.w(VID.pindex, 0); for (const v of [0xF0, 0xFF, 0xF0, 0xFF, 0, 0, 0, 0, shape]) L.w(VID.pdata, v); L.w(VID.command, 11); };
+  const ask = () => { L.w(VID.pindex, 0); L.w(VID.pdata, 0); L.w(VID.pdata, 1); L.w(VID.command, 0x84); L.w(VID.aindex, 0); for (let i = 0; i < 3; i++) L.r(VID.adata); L.r(VID.aindex); };
+  const place = (x1) => { L.w(0x60, 0); for (const v of [100, 0, 80, 0, 200, 1, 0, 0, x1, 0, 80, 0, 201, 3, 0, 0]) L.w(0x61, v); };
+  grab(200); grab(201); L.wait();
+  place(100); ask();
+  L.w(VID.windowBase, 54); L.w(0x15, 0xE0);
+  L.poke(0xA800 + 3 * 16 + 5, 7); L.poke(0xA900 + 3 * 16 + 10, 7); ask();      // shape 201 is mirrored: its column 10 is shown at column 5
+  place(101); ask(); place(100); ask();
+  L.w(0x15, 0xFF);
+  grab(201); ask();
 }
 // R2 load: mode 4, four bands of 16 sprites (16 on every line of a band), the CPU reading SDRAM without a pause, engine copies and DMA into display RAM; no line may be late, no sprite line unfinished
 function spriteLoadProgram(setting, mode = 4) {

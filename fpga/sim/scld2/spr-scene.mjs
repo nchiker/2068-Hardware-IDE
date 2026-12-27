@@ -73,7 +73,7 @@ export function sprScene(OUT) {
     const b = spawnSync(exe, [OUT + name + '.txt', OUT + name + '.pic', OUT + name + '.mem', '--lat', String(lat), ...(tall ? ['--tall'] : [])], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
     if (b.status !== 0) return { error: 'the bench exited ' + b.status + ': ' + (b.stdout.split('\n').find((l) => l.startsWith('FAIL')) ?? b.stderr.slice(-300)) };
     const data = readFileSync(OUT + name + '.pic'), end = /late (\d+) unfinished (\d+)/.exec(b.stdout);
-    return { pic: new Uint16Array(data.buffer, data.byteOffset, data.length / 2), got: b.stdout.split('\n').filter((l) => l.startsWith('r ')).map((l) => +l.slice(2)), late: +end[1], unfinished: +end[2] };
+    return { pic: new Uint16Array(data.buffer, data.byteOffset, data.length / 2), got: b.stdout.split('\n').filter((l) => l.startsWith('r ')).map((l) => +l.slice(2)), late: +end[1], unfinished: +end[2], held: +(/^held (\d+)/m.exec(b.stdout)?.[1] ?? 0) };
   }
     const abgr = (k, n) => { const [r, g, b] = k.c.colour(n); return (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0; };
   // the differences of a run from the lab; '' = equal
