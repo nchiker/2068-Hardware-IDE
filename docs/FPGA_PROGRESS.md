@@ -9,6 +9,7 @@ Details and figures: the top of `docs/STATUS.md`. To carry on the work: `docs/HA
 - 1x, 2x, 4x and 8x (above 1x the processor may wait for memory).
 - Cartridges, storage `c:` from LeapNext, the second AY (in the demos), files sent from a PC to the card.
 - Network steps E1-E3, with a pretend helper on the present Pico.
+- RAM disk `m:` and sprite overlap `$84` (2026-12-27, debug build; monitor not seen). The release build with both is in flash since 2026-12-27; on it only the menu's file listing has been tried.
 
 ## Merged, not yet tried on the board
 - Video DMA; sprites in modes 5 and 6.
@@ -19,8 +20,8 @@ Details and figures: the top of `docs/STATUS.md`. To carry on the work: `docs/HA
 Commit `fb20f13` (2026-12-27): with the newer boot menu and network E3 (pretend helper only; no real connections; the Pico file is keyboard only).
 
 ## Left, in order (`docs/HANDOFF_FPGA_NEXT.md`)
-1. RAM disk `m:`: merged; most of the board check passed (2026-12-27, debug build, monitor not seen); left: LeapNext at 1x and a program saved on `m:`. Not in flash.
-2. Sprite overlap `$84` (built 2026-12-27, bench and release build; the board check is left).
+1. RAM disk `m:`: in flash; left: LeapNext at 1x and a program saved on `m:`, and a run on the release build.
+2. Sprite overlap `$84`: in flash, passed on the debug build; left: a look at the monitor (flicker) and a run on the release build.
 3. BASIC's `PRINT` and `PLOT` in the new modes (the stock-screen link).
 4. Network E4 and E5 (need a Pico 2 W).
 

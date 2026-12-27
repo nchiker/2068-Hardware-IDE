@@ -19,8 +19,9 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
   the menu. No full rerun for that date: test by named units only (`fpga/DECISIONS.md` F-228); never `--all`, `--everything` or `--force`.
 
 ## Board run, 2026-12-27 (details: top of `docs/STATUS.md`)
-- **Flash is unchanged:** it holds `out/board-session/menu-v2-release.fs`, without the RAM disk and `$84`. The card's `ROMS/STORAGE.BIN` (11,301 bytes) and `ROMS/LEAPNEXT` are unchanged.
-- Before writing `out/board-session/hit-release.fs` to flash: the `$84` check on the board (design 2.6; `TWOFILES` passed, see STATUS). When typing into LeapNext over serial: `NEW` first, and ENTER after each message (`LOADED`, `SAVED`, a `:` statement), or the first key is lost. Monitor output was not seen.
+- **Flash now holds `out/board-session/hit-release.fs`** (RAM disk and `$84`; written and verified after the `$84` check passed; restore image `menu-v2-release.fs`). The card has the new `ROMS/STORAGE.BIN` (13,067 bytes) and `ROMS/LEAPNEXT/BANKS.BIN` (`0bef19cb…`). **Monitor output not seen.** Left: run a ROM set on the release build, and look for flicker with sprites.
+- Tell LeapNext: rows 42 and 43 of `docs/LEAPNEXT_CHANGES.md` are now in flash; `tests/board/HIT.BAS` passed on the debug build.
+- When typing into LeapNext over serial: `NEW` first, and ENTER after each message (`LOADED`, `SAVED`, a `:` statement), or the first key is lost. Monitor output was not seen.
 
 ## Not yet seen or done
 - The owner has seen the final menu from the board's flash (2026-12-27).
