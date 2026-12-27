@@ -103,26 +103,27 @@ NEXT i</pre>
 <li>Saving, listing, loading, running and deleting files.</li>
 <li><code>FILL</code>, <code>CIRCLE</code>, the box commands and <code>FONT</code>. The ROM needs a board with these drawing commands.</li>
 <li>Modes 5 and 6: circles drawn from LeapNext looked right. Little else has been looked at in these modes.</li>
-<li>Sending files from a PC to the card over the USB cable, from the boot menu (hold S1 for 2 seconds), so the card need not be moved.</li></ul>
+<li>Sending files from a PC to the card over the USB cable, from the boot menu (hold S1 for 2 seconds), so the card need not be moved.</li>
+<li>With test programs on a test build at 8x, the results read back from the machine without watching the monitor: <code>TOUCH</code> and moving sprites in modes 5 and 6 (how the sprites look was not checked), scrolling and panning windows, <code>MEMCOPY</code> to and from video memory (banks 256-319), and three files open for writing at once. An older storage program gives an error on the second one.</li></ul>
 <p>Built, but not tried on the board (an older board build may lack them):</p>
-<ul><li>Sprites in modes 5 and 6.</li>
-<li><code>MEMCOPY</code> to and from video memory (banks 256-319).</li>
-<li>The second sound chip (<code>PLAY</code>) and the extra keys (USB keyboard only).</li>
+<ul><li>The second sound chip (<code>PLAY</code>).</li>
+<li>The extra keys on a real USB keyboard (the only kind that has them). Only key presses sent from a PC have been tried.</li>
 <li>Faster scrolling and copying while a window is open.</li>
-<li>Several files open for writing at once (LeapNext allows three). With an older storage program a second one gives an error.</li>
 <li>Taking the card out while it is in use.</li>
 <li>Saving the default ROM set and waiting time on the boot menu's Setup page.</li>
 <li><code>COPY</code> from another picture.</li></ul>
+<p>In a newer board build, <b>not in the public download</b>:</p>
+<ul><li><code>HIT(n, m)</code> and the RAM disk <code>m:</code> (<code>RAMDISK</code>). With the public download <code>HIT</code> always answers 0 and there is no RAM disk. The RAM disk also needs the matching storage program.</li>
+<li>Test programs for both passed on a test build. No program has yet been run on the newer build itself.</li></ul>
 <p>Not working or not there yet:</p>
-<ul><li><code>HIT(n, m)</code> always answers 0.</li>
-<li>The network: only a test with a stand-in helper that makes up its answers has run, with no real connection. With no helper the first network word waits about a second and gives error 41.</li>
-<li>The RAM disk <code>m:</code> (<code>RAMDISK</code>) is written but not on the board; it needs a new board build and a new storage program.</li></ul>
+<ul><li>The network: only a test with a stand-in helper that makes up its answers has run, with no real connection. With no helper the first network word waits about a second and gives error 41.</li></ul>
 <p>Differences from the simulator:</p>
 <ul><li>Above 1x the machine may wait for memory, so programs do not take exactly the simulator's time (reading video memory gains less at 8x). Pace moving things with <code>PAUSE</code> or <code>FRAMES</code>, not with empty loops.</li>
 <li><code>FILL</code> takes much longer.</li>
 <li><code>FILES</code> on <code>c:</code> lists names in the card's own order, not sorted, and a new file appears only once it is closed.</li>
 <li><code>MAXSPEED()</code> is the ceiling set by the card's <code>SPEED.TXT</code>.</li>
-<li>On the RAM disk, when it comes: at most 255 files, space is used in 256-byte steps, and <code>FILES</code> is not sorted.</li></ul>
+<li>On the RAM disk (newer build): at most 255 files (one more is error 4), space is used in 256-byte steps, and <code>FILES</code> is not sorted. Writing over a file needs room for the old and the new one until it is closed. A reset or <code>NEW</code> drops a file still open for writing.</li>
+<li><code>HIT</code> (newer build) can take longer: about 0.3 ms in a busy picture in a bench test, at most about 12 ms by calculation.</li></ul>
 <h2 id="3-the-editor-and-the-typed-commands">3. The editor and the typed commands</h2>
 <h3 id="keys">Keys</h3>
 <div class="wide"><table><tr><th>Key</th><th>Does</th></tr><tr><td>ENTER</td><td>stores the line, goes to the next (<code>FILES</code> on the empty last line runs at once: see below)</td></tr><tr><td>Left, Right (CAPS SHIFT + 5, 8)</td><td>move the cursor</td></tr><tr><td>Up, Down (CAPS SHIFT + 7, 6)</td><td>previous or next line</td></tr><tr><td>DELETE (CAPS SHIFT + 0)</td><td>deletes the character before the cursor</td></tr><tr><td>CAPS SHIFT + 1</td><td>deletes the whole line</td></tr><tr><td>CAPS SHIFT + ENTER</td><td>inserts a blank line</td></tr><tr><td>CAPS SHIFT + SPACE (BREAK)</td><td>stops a running program</td></tr><tr><td>Shift + Left, Right</td><td>start, end of the line</td></tr><tr><td>Shift + Up, Down</td><td>page up, down (20 lines)</td></tr><tr><td>Shift + Backspace</td><td>deletes the character under the cursor</td></tr><tr><td>Shift + EDIT</td><td>puts back the last deleted line (one level)</td></tr><tr><td>Shift + F1</td><td>goes to the <code>PROC name</code> or <code>name:</code> of the name under the cursor</td></tr><tr><td>F1 (empty line)</td><td><code>RUN</code></td></tr><tr><td>F2 (empty line)</td><td><code>LIST</code></td></tr><tr><td>F3, F4</td><td>inserts <code>SAVE </code>, <code>LOAD </code></td></tr><tr><td>F5</td><td>empties the line being edited</td></tr><tr><td>EDIT (empty line)</td><td>recalls earlier commands; press again for older ones</td></tr><tr><td><code>[</code> <code>]</code> <code>\</code></td><td>SYMBOL SHIFT + Y, U, D (or their own keys)</td></tr><tr><td><code>^</code></td><td>SYMBOL SHIFT + H (on the simulator also Shift+6)</td></tr></table></div>
@@ -701,7 +702,7 @@ PAUSE 30 : HIDE 0
 PAUSE 30 : SHOW 0</pre>
 <h3 id="touch-hit"><code>TOUCH</code>, <code>HIT</code></h3>
 <pre>TOUCH(n)   HIT(n, m)</pre>
-<p><code>TOUCH(n)</code>: what sprite n has touched since it was last asked: 0 nothing, 1 a sprite, 2 the picture, 3 both. <code>HIT(n, m)</code>: 1 if the two shown sprites overlap now. Numbers 0-63 (else run 14). On the FPGA board <code>HIT</code> is always 0 for now.</p>
+<p><code>TOUCH(n)</code>: what sprite n has touched since it was last asked: 0 nothing, 1 a sprite, 2 the picture, 3 both. <code>HIT(n, m)</code>: 1 if the two shown sprites overlap now. Numbers 0-63 (else run 14). On the FPGA board <code>HIT</code> needs a newer build than the public download, where it is always 0.</p>
 <pre>INK 2 : BLOCK 0, 0, 15, 15 : GRAB 0, 0, 0 : CLS
 SPRITE 0, 10, 80, 0
 SPRITE 1, 18, 80, 0
@@ -810,7 +811,7 @@ COPY &quot;a.txt&quot; TO &quot;b.txt&quot;</pre>
 <p><code>RUN</code> it, then type <code>FILES</code>: both files are listed.</p>
 <h3 id="ramdisk"><code>RAMDISK</code></h3>
 <pre>RAMDISK kilobytes</pre>
-<p>Makes the RAM disk <code>m:</code> (up to 1024). <code>RAMDISK 0</code> removes it, with its files. A size that is too large is run 24; using <code>m:</code> without a RAM disk is run 21. The FPGA board has no RAM disk yet.</p>
+<p>Makes the RAM disk <code>m:</code> (up to 1024). <code>RAMDISK 0</code> removes it, with its files. A size that is too large is run 24; using <code>m:</code> without a RAM disk is run 21. On the FPGA board the RAM disk is not in the public download yet (section 2).</p>
 <pre>RAMDISK 64</pre>
 <p><code>RUN</code> it, then type <code>FILES &quot;m:&quot;</code>: the RAM disk is empty, so only the free bytes show. <code>:RAMDISK 0</code> removes it.</p>
 <h3 id="open-close-fprint-fline-feof"><code>OPEN</code>, <code>CLOSE</code>, <code>FPRINT</code>, <code>FLINE$</code>, <code>FEOF</code></h3>
@@ -869,7 +870,7 @@ PRINT IN(254)</pre>
 PRINT &quot;done&quot;</pre>
 <h3 id="memcopy"><code>MEMCOPY</code></h3>
 <pre>MEMCOPY source_bank, source_address, target_bank, target_address, length</pre>
-<p>A fast copy. Bank 255 is ordinary memory (addresses 16384-40959), 256-319 are video memory (8K each), and 254, as a source only, fills with the byte given as the address. Length 0 to 65,535. Added memory banks are refused. A copy into video memory moves bytes only, so colours or FLASH may not match. On the FPGA board copies with banks 256-319 are not yet tried, and an older board build gives error 15. <code>FILL</code> overwrites banks 312-317 (fewer in modes 1-4).</p>
+<p>A fast copy. Bank 255 is ordinary memory (addresses 16384-40959), 256-319 are video memory (8K each), and 254, as a source only, fills with the byte given as the address. Length 0 to 65,535. Added memory banks are refused. A copy into video memory moves bytes only, so colours or FLASH may not match. On the FPGA board an older build gives error 15 for banks 256-319. <code>FILL</code> overwrites banks 312-317 (fewer in modes 1-4).</p>
 <p>Errors: compile 28; run 14 a bad bank number; 15 a bad address or length.</p>
 <pre>MEMCOPY 254, 65, 255, 30720, 8
 PRINT CHR$(PEEK(30727))</pre>
