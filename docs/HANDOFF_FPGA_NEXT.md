@@ -19,7 +19,9 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 - RAM disk: LeapNext at 1x, and a LeapNext program saved on `m:`.
 - Item 3, part 2: the video ROM for modes 3-6 (`fpga/SCREEN_LINK_BRIEF.md`; the screen watch does not follow a later change of `$58/$59`).
 - Item 4, network: E1-E3 done; E4 and E5 need a Pico 2 W, which the owner does not have yet. Open questions: `fpga/NET_WIRE.md` section 5. Pins 52 and 53 are also the monitor's DDC lines; they worked with the owner's monitor. Wiring: `fpga/PICO_BRIDGE.md`.
-- LeapNext: `docs/LEAPNEXT_CHANGES.md` rows not marked sent, row 45 (SC3) among them.
+- LeapNext: all `docs/LEAPNEXT_CHANGES.md` rows are sent (2026-12-27).
+- Units listed in `docs/STATUS.md` as "not rerun": run them once, overnight, before the next public download or when the owner asks.
+- A LeapNext card start typed about 24 s after loading the board gave no result (44 s worked); cause not looked into.
 - A new public download, when the owner asks.
 
 ## Done on 2026-12-26
@@ -39,7 +41,6 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 
 ## Board run, 2026-12-27 (details: top of `docs/STATUS.md`)
 - Flash then held `out/board-session/hit-release.fs` (RAM disk and `$84`; written and verified after the `$84` check passed; restore image `menu-v2-release.fs`). The card has the new `ROMS/STORAGE.BIN` (13,067 bytes) and `ROMS/LEAPNEXT/BANKS.BIN` (`0bef19cb…`). **Monitor output not seen.** Left: run a ROM set on the release build, and look for flicker with sprites.
-- Tell LeapNext: rows 42 and 43 of `docs/LEAPNEXT_CHANGES.md` are now in flash; `tests/board/HIT.BAS` passed on the debug build.
 - When typing into LeapNext over serial: `NEW` first, and ENTER after each message (`LOADED`, `SAVED`, a `:` statement), or the first key is lost. Monitor output was not seen.
 
 ## Not yet seen or done
@@ -51,8 +52,7 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 
 ## Smaller items
 - Never edit LeapNext from here.
-- **Clean up after the merges:** remove merged worktrees under `.claude/worktrees/` and `../2068-Hardware-IDE-*`
-  (check `git log main..` is empty first), and delete the recurring overnight check if the session that made it is still open.
+- The old worktrees were removed on 2026-12-27 (the `-store` folder's bitstreams are in `out/board-session/store-wt/`).
 
 ## Also open (not in the owner's list for this handoff; do not lose them)
 - Built, not tried on the board: video DMA (`MEMCOPY` to banks 256-319), sprites in modes 5 and 6, the extra PC keys, two files
@@ -62,7 +62,7 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 
 ## Approvals
 The Opus and Fable approvals and the permission to write the board at night were for the 2026-12-25 handoff and that night.
-The permission of 2026-12-27 (debug loads, board and SD card writes while away) was for the screen watch and SC3 checks. **Ask the owner again** for Opus reviews, and before writing the board.
+The permission of 2026-12-27 (debug loads, board and SD card writes while away) was for the screen watch and SC3 checks. The owner asked for an Opus review of each design step (2026-12-27). **Ask the owner again** before writing the board.
 
 ## Practical
 - `--lean` debug builds have no tape player: send a test `.tap` to the card (`tools/fpga-send.mjs FILE.tap --to FILES`, board on the menu), load it with `LOAD "c:name"` (start with `fpga-load.mjs ... --storage out/fpga/store/STORAGE.BIN`), then `ERASE` it.
