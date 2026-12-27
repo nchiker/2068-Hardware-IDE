@@ -1,6 +1,6 @@
 # The network through the helper board: the wire, and what ts_net does (part E, steps E1 to E3)
 
-**E1 and E2 built 2026-12-25, E3 2026-12-26** (section 6). Nothing tried on the board, nothing on the air. Not tried on a Pi 400.
+**E1 and E2 built 2026-12-25, E3 2026-12-26** (section 6). E3 passed the owner's five-line check on the board 2026-12-26 (the pretend helper; `PICO_BRIDGE.md`); nothing on the air. Not tried on a Pi 400.
 E1 and E2: the Z80 part (`fpga/store/net.inc`, built with `-DNET`), models of the hardware and the helper
 (`fpga/sim/store/net-hw.mjs`, `net-helper.mjs`, `net-wire.mjs`) and the helper's logic in C++ (`fpga/pico/net_helper/`, no board calls).
 

@@ -115,9 +115,9 @@ the owner's photo and can be one off.
 
 | Wire | Pico | Tang Nano 20K (Sipeed's pin diagram, right side) |
 |---|---|---|
-| 5 V | pin 40 VBUS: right side, 1st from the USB end (row 4) | 5V: 1st from the USB end (row 3) |
-| GND | pin 38 GND: right side, 3rd from the USB end (row 6) | GND: 2nd from the USB end (row 4) |
-| keys | pin 1 GP0: left side, 1st from the USB end (row 4) | pin 71: 3rd from the HDMI end (row 20) |
+| 5 V | pin 40 VBUS: right side, 1st from the USB end (row 3) | 5V: 1st from the USB end (row 3) |
+| GND | pin 38 GND: right side, 3rd from the USB end (row 5) | GND: 2nd from the USB end (row 4) |
+| keys | pin 1 GP0: left side, 1st from the USB end (row 3) | pin 71: 3rd from the HDMI end (row 20) |
 
 Sipeed's picture of the V3920 underside prints other numbers beside some pins (74 where the diagram has 71): count, do not go by the print.
 1. Pico alone, no wires: hold BOOTSEL, plug it into the computer, copy `out/pico/rpipico/pico_bridge.ino.uf2` to the `RPI-RP2`
@@ -140,7 +140,7 @@ To rebuild: the tools are in `~/.local/share/pico-tools/` (set `ARDUINO_DIRECTOR
 (Pico) and `out/pico/zero/pico_bridge.ino.uf2` (Zero). To copy one on: hold BOOTSEL (Zero: BOOT) while plugging the board
 in, then copy the file to the `RPI-RP2` drive.
 
-### The network check (step E3, 2026-12-26; not yet done on the board)
+### The network check (step E3; passed on the board 2026-12-26, all five lines, the monitor connected)
 The present Pico stays the keyboard and also answers as the network's helper board. **Pretend: no Wi-Fi, nothing leaves the board.** It has a "machine 2"
 that answers each line with `2 got: ` and the line, and one pretend web page.
 
@@ -152,8 +152,8 @@ before it). The Pico's pins are on the same side as GP0: pin 1 is at the USB end
 | machine to Pico | GP9 (pin 12) | pin **52**: 1st from the HDMI end |
 | Pico to machine | GP8 (pin 11) | pin **53**: 2nd from the HDMI end |
 
-On the breadboards, rows numbered as in the bench table above: Pico row **14** is GP8 and row **15** is GP9; Tang row **22** is pin 52 and row **21** is pin 53.
-So: Pico row 15 to Tang row 22, Pico row 14 to Tang row 21. (52 and 53 are also the HDMI cable's DDC lines, `PINS.md`.)
+On the breadboards, rows numbered as in the bench table above: Pico row **13** is GP8 and row **14** is GP9; Tang row **22** is pin 52 and row **21** is pin 53.
+So: Pico row 14 to Tang row 22, Pico row 13 to Tang row 21. (52 and 53 are also the HDMI cable's DDC lines, `PINS.md`.)
 
 GND, 5 V and the key wire stay as they are. 3.3 V only: never 5 V on 52 or 53.
 
