@@ -19,7 +19,7 @@ Details and figures: the top of `docs/STATUS.md`. To carry on the work: `docs/HA
 Commit `fb20f13` (2026-12-27): with the newer boot menu and network E3 (pretend helper only; no real connections; the Pico file is keyboard only).
 
 ## Left, in order (`docs/HANDOFF_FPGA_NEXT.md`)
-1. RAM disk `m:` (started on a branch).
+1. RAM disk `m:`: merged; most of the board check passed (2026-12-27, debug build, monitor not seen); left: LeapNext at 1x and a program saved on `m:`. Not in flash.
 2. Sprite overlap `$84` (built 2026-12-27, bench and release build; the board check is left).
 3. BASIC's `PRINT` and `PLOT` in the new modes (the stock-screen link).
 4. Network E4 and E5 (need a Pico 2 W).
