@@ -2003,10 +2003,10 @@ SAYOK:  ld a,(saved)
         jp SETATTR
 
 ; ---------------------------------------------------------------- the two lines at the foot, the stripes, the helper
-KEY1_AT  equ $50C2           ; row 22: the keys, at columns 2, 12 and 22
-KEY2_AT  equ $50CC
-KEY3_AT  equ $50D6
-S1_AT    equ $50E2           ; row 23
+KEY1_AT  equ $50A2           ; row 21: the keys, at columns 2, 12 and 22
+KEY2_AT  equ $50AC
+KEY3_AT  equ $50B6
+S1_AT    equ $50E2           ; row 23, a blank row under the keys
 FOOT:   ld de,KEY1_AT
         ld hl,S_KSETUP
         call PRS

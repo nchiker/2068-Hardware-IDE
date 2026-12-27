@@ -55,11 +55,11 @@ for (const [word, has] of Object.entries(WORDS)) {
   const top = { 0: ' '.repeat(23) + '######', 1: '  TS2068' + ' '.repeat(14) + '######' }, s1 = '  Hold S1 2 seconds for menu';
   // no card
   const none = look({ card: null });
-  exact('menu, no card', none.t, { ...top, 4: '  0  Classic', 16: '  No card - insert one', 22: '  S Setup', 23: s1 });
+  exact('menu, no card', none.t, { ...top, 4: '  0  Classic', 16: '  No card - insert one', 21: '  S Setup', 23: s1 });
   // the worst case: ten rows, a refusal under them, a cartridge in; a refused set's number only is red
   const w = look({ cartOn: 1, kept: 'TEST    ', net: { on: 1 }, keys: [[20, 24, ['1']]] });
   const long = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [5 + i, '  ' + (i + 1) + '  A very long name of a se..']));
-  exact('menu, worst', w.t, { ...top, 4: '  0  Classic', ...long, 16: '  This machine lacks PI', 18: '  Cart TEST: 0 starts it', 22: '  S Setup             C Carts', 23: s1 });
+  exact('menu, worst', w.t, { ...top, 4: '  0  Classic', ...long, 16: '  This machine lacks PI', 18: '  Cart TEST: 0 starts it', 21: '  S Setup             C Carts', 23: s1 });
   if (w.mem[0x5800 + 6 * 32 + 2] !== 0x3A || w.mem[0x5800 + 6 * 32 + 5] !== 0x38 || w.mem[0x5800 + 5 * 32 + 2] !== 0x2A || w.mem[0x5800 + 5 * 32 + 5] !== 0x28) fail('menu: the colours of refused rows');
   const bars = [0x3A, 0x16, 0x34, 0x25, 0x29, 0x0F];
   for (const [r, c] of [[0, 23], [1, 22]]) if (String(bars.map((_, i) => w.mem[0x5800 + r * 32 + c + i])) !== String(bars)) fail('menu: the colour bars of row ' + r);
