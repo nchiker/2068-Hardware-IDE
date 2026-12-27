@@ -19,11 +19,11 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
   the menu. **The next `--all` will rerun about 133 units** because `ts_top.v` changed (about 4 hours with `--jobs 3`).
 
 ## Not yet seen or done
-- **The owner has not seen the final menu from flash.** Power-cycle and look first.
+- The owner has seen the final menu from the board's flash (2026-12-27).
 - **Saving on the Setup page has never been tried on a real card** (it writes `ROMS/DEFAULT.TXT`). Known limit: on a large
   FAT32 card with no settings file yet and no free-space hint, it may say the card is full; it then writes nothing.
-- The published download is still the build before the network step and the new menu; the guide and page describe the new
-  menu steps. Publishing a new download is the owner's call.
+- The public download is now the `fb20f13` build (the one in flash) with a matching card zip, approved by the owner. The zip has not
+  been unzipped onto a card and tried as a whole. The Pico file is unchanged (keyboard only; the network needs firmware built from source).
 
 ## The work, in this order
 ### 1. RAM disk `m:` (and LeapNext's `RAMDISK`)

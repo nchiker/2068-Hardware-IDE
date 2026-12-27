@@ -2,8 +2,8 @@
 
 A showcase written in LeapNext BASIC for the TS2068 FPGA machine: nine parts, each one `PROC`, each with a caption
 naming the statements it uses. Original code, art and music; two photographs (NASA, and one of a TS2068 from timexsinclair.com). 689 lines, 20K. No machine code.
-**Parts 1, 8 and 10 use picture modes 5 and 6 (512 x 384): they need a board build with those modes.** The public download's
-build of 2026-12-25 does not have them; on the board this version has not been tried.
+**Parts 1, 8 and 10 use picture modes 5 and 6 (512 x 384): they need a board build with those modes.** The public download
+of 2026-12-27 has them; on the board this version has not been tried.
 
 ## Run it on the board
 
