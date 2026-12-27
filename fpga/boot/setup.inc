@@ -5,10 +5,13 @@
 ; data, then the entry in a free place of ROMS. A power cut can leave a cluster marked and unused, or the old file; no other file's sector is written.
 
 ; ---------------------------------------------------------------- the page
+; Two rows, one of them selected: up and down choose it, left and right change it (CAPS SHIFT + 7, 6, 5, 8). ENTER saves and goes back, 0 goes back without.
 SETUP:  ld sp,$8000
         xor a
         ld (cdon),a
         ld (dirty),a
+        ld (saved),a
+        ld (sel),a
         ld (smsg),a
         ld (smsg+1),a
         ld a,(nostart)
@@ -17,38 +20,130 @@ SETUP:  ld sp,$8000
         jr nz,.c
         ld a,(defidx)
 .c:     ld (choice),a
-.draw:  call SDRAW
-        call KEYUP
+        ld (ochoice),a
+        ld a,(waitw)
+        ld (owait),a
+        call SDRAW
+.loop:  call KEYUP
 .k:     call WAITF
         call PCQ                ; a file from the PC is taken here too
         call GETKEY
-        cp 1
-        jr z,.start
-        cp 2
-        jr z,.wait
         cp 10
         jr z,.save
         or a
-        jr nz,.k
-        call KEYUP
+        jp z,.cancel
+        ld c,a
+        ld a,(csh)              ; 5 to 8 are arrows only with CAPS SHIFT
+        or a
+        jr z,.k
+        ld a,c
+        cp 7
+        ld b,0
+        jr z,.row
+        cp 6
+        ld b,1
+        jr z,.row
+        cp 5
+        ld b,1                  ; left: B = 1
+        jr z,.change
+        cp 8
+        ld b,0
+        jr z,.change
+        jr .k
+.row:   ld a,b
+        ld (sel),a
+        jr .redraw
+.change:ld a,(sel)
+        or a
+        jr nz,.wait
+        ld a,b
+        or a
+        ld a,(choice)
+        jr nz,.back
+        call NEXT
+        jr .set
+.back:  ld e,a                  ; the one before: go round until the next is where this began
+        ld (cidx),a
+.bk:    ld a,e
+        push de
+        call NEXT
+        pop de
+        ld hl,cidx
+        cp (hl)
+        jr z,.prev
+        ld e,a
+        jr .bk
+.prev:  ld a,e
+.set:   ld (choice),a
+        jr .redraw
+.wait:  ld a,b                  ; four values: three steps on is one back
+        or a
+        ld b,1
+        jr z,.w
+        ld b,3
+.w:     push bc
+        call NEXTW
+        pop bc
+        djnz .w
+.redraw:ld hl,0
+        ld (smsg),hl
+        call SROWS
+        ld a,18
+        call CLRROW
+        ld a,18
+        ld b,C_PLAIN
+        call SETATTR
+        jp .loop
+.save:  ld a,(dirty)
+        or a
+        jr nz,.do
+        ld a,(choice)
+        ld hl,ochoice
+        cp (hl)
+        jr nz,.do
+        ld a,(waitw)
+        ld hl,owait
+        cp (hl)
+        jr z,.leave             ; nothing changed: nothing is written
+.do:    call SAVE               ; HL = what to say
+        ld de,S_SAVED
+        push hl
+        or a
+        sbc hl,de
+        pop hl
+        jr nz,.failed
+        ld a,1
+        ld (saved),a
+        ld (dirty),a
+        jr .leave
+.failed:ld (smsg),hl
+        ld a,1
+        ld (dirty),a
+        call SERR
+        jp .loop
+.cancel:ld a,(owait)
+        ld (waitw),a
+.leave: call KEYUP              ; (an ENTER still down would start a set)
         ld a,1                  ; no countdown after a visit to this page
         ld (masked),a
         ld a,(dirty)
         or a
         jp z,MENU
         jp SCAN                 ; the card is read again: the menu shows what it now holds
-.start: ld a,(choice)           ; none, Classic (when it can start), each set that can start, none ...
-        inc a
+
+; A = a choice -> A = the next: none ($FF), Classic (when it can start), each set that can start, none ...
+NEXT:   inc a
 .try:   or a
         jr nz,.n0
         call NOCLASS
         ld a,0
-        jr nz,.set
+        ret nz
         inc a
 .n0:    ld c,a
         ld a,(ncnt)
         cp c
-        jr c,.none
+        ld a,$FF
+        ret c
         ld e,c
         ld d,0
         ld hl,REFS-1
@@ -56,13 +151,11 @@ SETUP:  ld sp,$8000
         ld a,(hl)
         or a
         ld a,c
-        jr z,.set
+        ret z
         inc a
         jr .try
-.none:  ld a,$FF
-.set:   ld (choice),a
-        jr .changed
-.wait:  ld a,(waitw)
+; the next wait after waitw
+NEXTW:  ld a,(waitw)
         ld hl,WAITS
         ld b,3
 .w:     cp (hl)
@@ -72,15 +165,7 @@ SETUP:  ld sp,$8000
         ld hl,WAITS             ; after 30 (and after anything else): 3
 .got:   ld a,(hl)
         ld (waitw),a
-.changed:
-        ld hl,0
-        ld (smsg),hl
-        jr .draw
-.save:  call SAVE               ; HL = what to say
-        ld (smsg),hl
-        ld a,1
-        ld (dirty),a
-        jp .draw
+        ret
 
 SDRAW:  call CLS
         ld a,ROW_TITLE
@@ -89,60 +174,124 @@ SDRAW:  call CLS
         ld a,ROW_TITLE
         ld b,C_BLUE
         call SETATTR
-        ld a,3
+        call SROWS
+        ld a,11
+        ld hl,S_CARD
+        call PUTS
+        ld a,11
+        call VALUE
+        ld a,(stat)             ; 0, 5, 6: the card itself is read
+        ld hl,S_OK
+        or a
+        jr z,.c
+        cp 5
+        jr nc,.c
+        ld hl,S_NONE
+        dec a
+        jr z,.c
+        ld hl,S_BAD
+.c:     call PRS
+        ld a,12
+        ld hl,S_NET
+        call PUTS
+        ld a,12
+        call VALUE
+        ld a,(neton)
+        dec a
+        ld hl,S_ON
+        jr z,.n
+        ld hl,S_OFF
+.n:     call PRS
+        ld a,13
+        ld hl,S_BUILT
+        call PUTS
+        ld a,13
+        call VALUE
+        ld hl,S_DATE
+        call PRS
+        ld a,15
+        ld hl,S_S1
+        call PUTS
+        ld a,21
+        ld hl,S_SKEYS
+        call PUTS
+        ld a,22
+        ld hl,S_SKEYS2
+        jp PUTS
+; DE = column 13 of row A
+VALUE:  call ROWADDR
+        ld a,e
+        add a,11
+        ld e,a
+        ret
+; why the save failed
+SERR:   ld a,18
+        call CLRROW
+        ld a,18
+        ld hl,(smsg)
+        call PUTS
+        ld a,18
+        ld b,C_RED
+        jp SETATTR
+
+; the two settings, rows 4 and 6
+SROWS:  ld a,4
+        call CLRROW
+        ld a,4
         ld hl,S_SSTART
         call PUTS
         ld a,4
-        call INDENT
+        call VALUE
         ld a,(choice)
         cp $FF
         ld hl,S_SNONE
         jr z,.pr
+        push de
         call ENTLBL
-.pr:    ld c,25
+        pop de
+.pr:    ld c,16
         call PRCUT
         ld a,4
-        ld b,C_CHOSEN
-        call SETATTR
+        ld c,0
+        call MARKS
+        ld a,6
+        call CLRROW
         ld a,6
         ld hl,S_SWAIT
         call PUTS
-        ld a,7
-        call INDENT
+        ld a,6
+        call VALUE
         ld a,(waitw)
         call PRNUM
         ld hl,S_SECS
         call PRS
-        ld a,7
+        ld a,6
+        ld c,1
+; row A is setting C: the selected one has the bar and < >
+MARKS:  push af
+        ld a,(sel)
+        cp c
+        ld b,C_PLAIN
+        jr nz,.a
+        pop af
+        push af
+        call ROWADDR
+        ld a,e
+        add a,9
+        ld e,a
+        ld a,'<'
+        call PUTCH
+        pop af
+        push af
+        call ROWADDR
+        ld a,e
+        add a,28
+        ld e,a
+        ld a,'>'
+        call PUTCH
         ld b,C_CHOSEN
-        call SETATTR
-        ld a,10
-        ld hl,S_SKEYS
-        call PUTS
-        ld a,11
-        ld hl,S_SKEYS2
-        call PUTS
-        ld hl,(smsg)
-        ld a,h
-        or l
-        ret z
-        ld a,14
-        call PUTS
-        ld a,14
-        ld b,C_RED
-        ld hl,(smsg)
-        ld de,S_SAVED
-        or a
-        sbc hl,de
-        jr nz,.red
-        ld b,C_BLUE
-.red:   jp SETATTR
-; DE = column 5 of row A
-INDENT: call ROWADDR
-        inc e
-        inc e
-        inc e
-        ret
+.a:     pop af
+        jp SETATTR
 ; A = 0 to 99, in decimal
 PRNUM:  ld b,'0'-1
 .t:     inc b
@@ -684,12 +833,20 @@ ISFREE: push hl
 
 WAITS:  db 3,6,10,30
 S_SETUP:  dz "Setup"
-S_SSTART: dz "1  Start automatically"
-S_SNONE:  dz "Nothing: wait for a key"
-S_SWAIT:  dz "2  Wait before starting"
+S_SSTART: dz "At start"
+S_SNONE:  dz "Stay in menu"
+S_SWAIT:  dz "Wait"
 S_SECS:   dz " seconds"
-S_SKEYS:  dz "Press 1 or 2 to change"
-S_SKEYS2: dz "ENTER saves, 0 goes back"
+S_CARD:   dz "Card"
+S_NET:    dz "Network"
+S_BUILT:  dz "Built"
+S_OK:     dz "OK"
+S_NONE:   dz "None"
+S_BAD:    dz "Bad"
+S_ON:     dz "On"
+S_OFF:    dz "Off"
+S_SKEYS:  dz "Arrows choose and change"
+S_SKEYS2: dz "ENTER Save   0 Cancel"
 S_SAVED:  dz "Saved"
 S_NOSAVE: dz "Not saved: card not written"
 S_NONEW:  db "NONE     "

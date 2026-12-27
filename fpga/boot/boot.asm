@@ -9,6 +9,8 @@
 MARGIN  equ 2               ; the menu: left margin, rows and colours
 ROW_TITLE equ 1
 ROW_LIST equ 3
+MLIST   equ 4               ; the menu's list starts here
+MSGROW  equ 16              ; the menu's one message: the countdown, LOADING or a problem; what is loaded is two rows down
 C_PLAIN equ $38
 C_BLUE  equ $39
 C_CHOSEN equ $28
@@ -55,7 +57,7 @@ cdn     equ VARS+119
 unmet   equ VARS+120
 nwords  equ VARS+121
 lstep   equ VARS+50         ; rows from one set to the next in the list: 2 with six rows or fewer, else 1
-msgrow  equ VARS+122        ; the one line under "PRESS A NUMBER": a problem, the countdown or LOADING
+msgrow  equ VARS+122        ; MSGROW, once the menu is drawn
 lpos    equ VARS+123
 fit1    equ VARS+124
 fit2    equ VARS+125
@@ -140,6 +142,10 @@ rbuf    equ VARS+1090       ; 2
 wr_r1   equ VARS+1092       ; shared with store/card.inc
 wr_resp equ VARS+1093
 crc_bad equ VARS+1094
+sel     equ VARS+1095       ; the Setup page's row: 0 or 1
+ochoice equ VARS+1096       ; its choices as it opened
+owait   equ VARS+1097
+saved   equ VARS+1098       ; 1: the menu says "Saved"
         DEFINE FONT5        ; text.inc: 5 bytes a glyph (columns), made by fpga/build/boot.mjs
 scnt    equ VARS+751        ; 2
 wun     equ VARS+753
@@ -1131,7 +1137,7 @@ ENTROW: ld e,a
         ld a,e
         jr z,.one
         add a,a
-.one:   add a,ROW_LIST
+.one:   add a,MLIST
         ret
 
 ; ---------------------------------------------------------------- tapes (RS 9.5)
@@ -1326,39 +1332,29 @@ TDRAW:  call CLS
         ld hl,S_TMORE
         jp PUTS
 
-; the line under the menu: a refusal, what is loaded (a tape and a cartridge take each other out, so one line is enough), else what T and C do
+; row MSGROW + 2: why a file was refused, else what is loaded (a tape and a cartridge take each other out)
 TAPELINE:
         ld a,(tlong)
         or a
         jr z,.n
         ld hl,MSGS
         call PICK
-        ld a,(msgrow)
-        add a,2
-        push af
+        ld a,MSGROW+2
         call PUTS
-        pop af
+        ld a,MSGROW+2
         ld b,C_RED
         jp SETATTR
 .n:     in a,($C7)
         ld c,a
         bit 2,c
-        jr z,.nocart
-        ld a,(msgrow)           ; a cartridge: two lines, under the message line (the lowest the menu can need is row 23)
-        add a,2
-        ld hl,S_EJECT
-        call PUTS
-        ld a,(msgrow)
-        inc a
         ld hl,S_CARTC
         ld de,S_CARTIN
-        jr .name
-.nocart:ld a,(msgrow)
-        add a,2
+        ld a,MSGROW+2
+        jr nz,.name
+        bit 1,c
+        ret z
         ld hl,S_TAPEC
         ld de,S_TAPEIN
-        bit 1,c
-        jr z,.hint
 .name:  push de
         push hl
         call ROWADDR
@@ -1373,23 +1369,6 @@ TAPELINE:
         djnz .nm
         pop hl
         jp PRS
-.hint:  ld b,a                  ; the row
-        ld a,(hcart)
-        ld c,a
-        ld a,(htap)
-        or a
-        jr z,.nt
-        ld hl,S_TFOR
-        bit 0,c
-        jr z,.p
-        ld hl,S_BOTH
-        jr .p
-.nt:    bit 0,c
-        ret z
-        ld hl,S_CFOR
-.p:     ld a,b
-        jp PUTS
-
 ; A = 1 and up, HL = a table of words -> HL = word A
 PICK:   add a,a
         ld e,a
@@ -1902,7 +1881,7 @@ DRAW0:  call CLS
         ld b,C_BLUE
         call SETATTR
         call STRIPES
-        call STATUS
+        call FOOT
         ld a,(ncnt)             ; six rows or fewer: a blank line between the sets
         cp 6
         ld a,1
@@ -1930,74 +1909,82 @@ DRAW0:  call CLS
         cp c
         ld b,C_CHOSEN
         jr z,.sa
-        ld a,c
-        or a
         ld b,C_PLAIN
-        jr z,.sa
+.sa:    ld a,c
+        call ENTROW
+        push bc
+        call SETATTR
+        pop bc
+        ld a,c                  ; a set that cannot start: its number in red
+        or a
+        jr z,.next
         ld e,c
         ld d,0
         ld hl,REFS-1
         add hl,de
         ld a,(hl)
         or a
-        jr z,.sa
-        ld b,C_RED
-.sa:    ld a,c
+        jr z,.next
+        ld a,c
         call ENTROW
-        push bc
-        call SETATTR
-        pop bc
-        inc c
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,$5800+MARGIN
+        add hl,de
+        ld a,(hl)
+        and $F8
+        or C_RED & 7
+        ld (hl),a
+.next:  inc c
         ld a,(ncnt)
         cp c
         jr nc,.sl
-        call ENTROW             ; "PRESS A NUMBER": one blank row under a close list, two under a spaced one, so it stands apart
-        ld hl,lstep
-        add a,(hl)
-        inc a
-        push af
-        ld hl,S_PRESS
-        call PUTS
-        pop af
-        ld hl,lstep             ; the same gap again before the one line under it
-        add a,(hl)
-        inc a
+        ld a,MSGROW
         ld (msgrow),a
-        ld a,(hl_i)             ; RS: row 0 needs ROMS/CLASSIC on the card
+        ld a,(stat)             ; a problem, if there is one: the card's own first
+        or a
+        jr z,.read
+        cp 5
+        jr nc,.read
+        ld hl,S_NOCARD
+        cp 1
+        jp z,SAYRED
+        ld hl,S_UNREAD
+        jp SAYRED
+.read:  ld a,(hl_i)             ; RS: row 0 needs ROMS/CLASSIC on the card
         or a
         jr nz,.st
         call NOCLASS
         jr nz,.st
         ld hl,S_PUTCARD
         jp SAYRED
-.st:    ld a,(stat)             ; a problem, if there is one: the card's, or why the highlighted set cannot start
+.st:    ld a,(stat)
         or a
         jr z,.set
-        ld hl,S_NOCARD
-        cp 1
-        jp z,SAYRED
-        ld hl,S_UNREAD
-        cp 5
-        jp c,SAYRED
         ld hl,S_NOSETS
         jp SAYRED
-.set:   ld a,(hl_i)
+.set:   ld a,(hl_i)             ; why the highlighted set cannot start
         or a
-        ret z
+        jr z,SAYOK
         ld e,a
         ld d,0
         ld hl,REFS-1
         add hl,de
         ld a,(hl)
         or a
-        ret z
+        jp z,SAYOK
         ld a,e
         dec a
         ld (cidx),a
         call ANALYZE
         ld a,(rsn)
         or a
-        ret z
+        jp z,SAYOK
         ld hl,WHYS
         call PICK
 SAYRED: ld a,(msgrow)
@@ -2005,34 +1992,38 @@ SAYRED: ld a,(msgrow)
         ld a,(msgrow)
         ld b,C_RED
         jp SETATTR
+SAYOK:  ld a,(saved)
+        or a
+        ret z
+        ld a,MSGROW
+        ld hl,S_SAVED
+        call PUTS
+        ld a,MSGROW
+        ld b,C_BLUE
+        jp SETATTR
 
 ; ---------------------------------------------------------------- the two lines at the foot, the stripes, the helper
-S1_AT    equ $50C2           ; row 22, column 2
-STAT_AT  equ $50E2           ; row 23: the card (column 2), the net (column 12), the build's date (column 21, up to the margin)
-STATUS: ld de,S1_AT
-        ld hl,S_S1
+KEY1_AT  equ $50C2           ; row 22: the keys, at columns 2, 12 and 22
+KEY2_AT  equ $50CC
+KEY3_AT  equ $50D6
+S1_AT    equ $50E2           ; row 23
+FOOT:   ld de,KEY1_AT
+        ld hl,S_KSETUP
         call PRS
-        ld a,(stat)             ; 0, 5, 6: the card itself is read
-        ld hl,S_CARDOK
+        ld a,(htap)             ; T only with tapes on the card
         or a
-        jr z,.c
-        cp 5
-        jr nc,.c
-        ld hl,S_NOCARD
-        dec a
-        jr z,.c
-        ld hl,S_CARDBAD
-.c:     ld de,STAT_AT
-        call PRS
-        ld de,STAT_AT+19
-        ld hl,S_DATE
-        call PRS
-NETSHOW:ld de,STAT_AT+10
-        ld a,(neton)
-        dec a
-        ld hl,S_NETON
-        jp z,PRS
-        ld hl,S_NETOFF
+        ld de,KEY2_AT
+        ld hl,S_KTAPE
+        call nz,PRS
+        in a,($C7)              ; C with cartridges on the card, or one to take out
+        and 4
+        ld hl,hcart
+        or (hl)
+        ld de,KEY3_AT
+        ld hl,S_KCART
+        call nz,PRS
+        ld de,S1_AT
+        ld hl,S_S1
         jp PRS
 
 ; two rows of slanted colour bars beside the title: each cell's lower right is the next colour (ink), the rest the one before (paper)
@@ -2120,8 +2111,8 @@ ANSWERQ:ld a,(nbuf)
         dec a
         ret nz
         ld a,(nbuf+8)
-        ld (neton),a
-        jp NETSHOW
+        ld (neton),a            ; (shown on the Setup page)
+        ret
 
 ; poll the keys: A = digit 0-9, 10 for ENTER, $FF for none; (csh) = CAPS SHIFT down
 GETKEY: ld bc,$FEFE
@@ -2197,11 +2188,7 @@ STOPCD: ld a,(cdon)
         jp CLRROW
 DRAWCD: ld b,C_BLUE
         call MSGCLRB
-        ld a,(defidx)
-        call ENTLBL
-        ld c,17
-        call PRCUT
-        ld hl,S_IN
+        ld hl,S_IN              ; the highlighted row says what
         call PRS
         ld a,(cdn)
         jp PRNUM
@@ -2925,35 +2912,29 @@ WORDS:  db "MEMORY",0
         db 0
 S_TITLE:  dz "TS2068"
 S_S1:     dz "Hold S1 2 seconds for menu"
-S_CARDOK: dz "Card OK"
-S_CARDBAD:dz "Card bad"
-S_NETON:  dz "Net on "
-S_NETOFF: dz "Net off"
-S_PRESS:  dz "Press a number, S for setup"
 S_NEEDS:  dz "This machine lacks "
-S_IN:     dz " starts in "
+S_IN:     dz "Starts in "
 S_LOADING:dz "Loading "
 S_RDERR:  dz "Card read error. Press a key"
 S_TPRESS: dz "Press 1-9, 0 goes back"
 S_TMORE:  dz "SPACE: more"
-S_TFOR:   dz "T for tapes"
 S_TAPES:  dz "Tapes"
 S_TAPEC:  dz "Tape "
-S_TAPEIN: dz " in, 0 then LOAD"
+S_TAPEIN: dz ": 0, then LOAD"
 S_TLONG:  dz "Tape too long"
 S_CBAD:   dz "Not a cartridge file"
 S_CKIND:  dz "Not this kind yet"
 S_CNONE:  dz "N takes it out"
-S_CFOR:   dz "C for cartridges"
 S_CARTS:  dz "Cartridges"
-S_BOTH:   dz "T: tapes  C: cartridges"
 S_CARTC:  dz "Cart "
-S_CARTIN: dz " in, 0 starts it"
-S_EJECT:  dz "C then N takes it out"
+S_CARTIN: dz ": 0 starts it"
+S_KSETUP: dz "S Setup"
+S_KTAPE:  dz "T Tapes"
+S_KCART:  dz "C Carts"
 S_CLASSIC:dz "CLASSIC "           ; 8 bytes of name for the hand-over, then the zero the list needs
 S_CLASSLB:dz "Classic"            ; row 0 as listed
-S_PUTCARD:dz "Insert card with ROMS/CLASSIC"
-S_NOCARD: dz "No card"
+S_PUTCARD:dz "Card has no ROMS/CLASSIC"
+S_NOCARD: dz "No card - insert one"
 S_UNREAD: dz "The card cannot be read"
 S_NOSETS: dz "No ROM sets on the card"
 S_NOROMS: dz "No ROM files in its folder"

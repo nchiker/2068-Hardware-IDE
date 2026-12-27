@@ -24,7 +24,7 @@ PUTCH:  push hl
 .q:     ld a,'?'-$20
 .g:     ld l,a
         ld h,0
-        IFDEF FONT5             ; 5 bytes a glyph, one a column, pixel line 1 in bit 7 (lines 1-7; line 0 is blank): the rows are put together in the other registers
+        IFDEF FONT5             ; 5 bytes a glyph, one a column, pixel line 0 in bit 7 (8 lines; the 8th is for descenders): the rows are put together in the other registers
         ld c,l
         ld b,h
         add hl,hl
@@ -45,10 +45,7 @@ PUTCH:  push hl
         inc hl
         ld h,(hl)
         exx
-        xor a
-        ld (de),a
-        inc d
-        ld b,7
+        ld b,8
 .l:     exx
         xor a
         sla b

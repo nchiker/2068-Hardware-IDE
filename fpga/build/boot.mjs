@@ -23,23 +23,24 @@ export function fontBytes() {
   return Uint8Array.from(out);
 }
 
-// The lowercase letters (5 x 7, ours), pixel lines 1 to 7 as in fpga/gen.mjs's GLYPHS. Only the boot program has them.
+// The lowercase letters (ours), screen rows 0 to 6 of a cell (the baseline is row 6); g, j, p, q and y have an eighth row below it. Only the boot program has them.
 const LOWER = {
   a: '00000 00000 01110 00001 01111 10001 01111', b: '10000 10000 11110 10001 10001 10001 11110', c: '00000 00000 01110 10000 10000 10001 01110',
   d: '00001 00001 01111 10001 10001 10001 01111', e: '00000 00000 01110 10001 11111 10000 01110', f: '00110 01001 01000 11100 01000 01000 01000',
-  g: '00000 01111 10001 10001 01111 00001 01110', h: '10000 10000 10110 11001 10001 10001 10001', i: '00100 00000 01100 00100 00100 00100 01110',
-  j: '00010 00000 00110 00010 00010 10010 01100', k: '10000 10000 10010 10100 11000 10100 10010', l: '01100 00100 00100 00100 00100 00100 01110',
+  g: '00000 00000 01111 10001 10001 01111 00001 01110', h: '10000 10000 10110 11001 10001 10001 10001', i: '00100 00000 01100 00100 00100 00100 01110',
+  j: '00010 00000 00110 00010 00010 00010 10010 01100', k: '10000 10000 10010 10100 11000 10100 10010', l: '01100 00100 00100 00100 00100 00100 01110',
   m: '00000 00000 11010 10101 10101 10101 10101', n: '00000 00000 10110 11001 10001 10001 10001', o: '00000 00000 01110 10001 10001 10001 01110',
-  p: '00000 00000 11110 10001 11110 10000 10000', q: '00000 00000 01111 10001 01111 00001 00001', r: '00000 00000 10110 11001 10000 10000 10000',
+  p: '00000 00000 11110 10001 10001 11110 10000 10000', q: '00000 00000 01111 10001 10001 01111 00001 00001', r: '00000 00000 10110 11001 10000 10000 10000',
   s: '00000 00000 01111 10000 01110 00001 11110', t: '01000 01000 11100 01000 01000 01001 00110', u: '00000 00000 10001 10001 10001 10011 01101',
   v: '00000 00000 10001 10001 10001 01010 00100', w: '00000 00000 10001 10001 10101 10101 01010', x: '00000 00000 10001 01010 00100 01010 10001',
-  y: '00000 00000 10001 10001 01111 00001 01110', z: '00000 00000 11111 00010 00100 01000 11111',
+  y: '00000 00000 10001 10001 10001 01111 00001 01110', z: '00000 00000 11111 00010 00100 01000 11111',
 };
 // The boot program's glyphs, ASCII $20-$7A: fontBytes's 64, then ` (drawn as ?) and a to z, 8 bytes each.
 export function fontBytesFull() {
-  const out = Array.from(fontBytes());
+  const out = [], caps = fontBytes();
+  for (let g = 0; g < 64; g++) out.push(...caps.subarray(g * 8 + 1, g * 8 + 8), 0);      // one line up: rows 0-6, row 7 left for the descenders
   out.push(...out.slice(31 * 8, 32 * 8));
-  for (const rows of Object.values(LOWER)) out.push(0, ...rows.split(' ').map((r) => parseInt(r, 2) << 2));
+  for (const rows of Object.values(LOWER)) { const r = rows.split(' ').map((x) => parseInt(x, 2) << 2); while (r.length < 8) r.push(0); out.push(...r); }
   return Uint8Array.from(out);
 }
 
@@ -55,7 +56,7 @@ export function buildDate() {
 // The boot program's own form of the font: 5 bytes a glyph, one a column (left first), pixel line 1 in bit 7 (shared/text.inc, FONT5).
 export function fontColumns() {
   const f = fontBytesFull(), out = [];
-  for (let g = 0; g < f.length / 8; g++) for (let x = 6; x >= 2; x--) out.push([1, 2, 3, 4, 5, 6, 7].reduce((n, l) => n | (((f[g * 8 + l] >> x) & 1) << (8 - l)), 0));
+  for (let g = 0; g < f.length / 8; g++) for (let x = 6; x >= 2; x--) out.push([0, 1, 2, 3, 4, 5, 6, 7].reduce((n, l) => n | (((f[g * 8 + l] >> x) & 1) << (7 - l)), 0));
   return Uint8Array.from(out);
 }
 

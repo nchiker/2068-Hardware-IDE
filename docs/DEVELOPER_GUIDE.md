@@ -113,9 +113,9 @@ The menu appears at power-up and counts down to the default set (Classic and 6 s
 | `T` | tapes (shown only if `TAPES` holds a `.TAP`): 1-9, SPACE for more, 0 back |
 | `C` | cartridges (shown only if `CARTS` holds a `.DCK` or one is in): 1-9 loads one and starts CLASSIC at once, SPACE for more, `N` takes it out, 0 back |
 
-The lines at the bottom show the tape or cartridge that is in (for a cartridge also: 0 starts it, C then N takes it out). After visiting a list page there is no countdown.
+A line under the list shows the tape or cartridge that is in (for a cartridge: 0 starts it; to take it out, press C then N). After visiting a list page or Setup there is no countdown.
 
-**Setup** (key `S` on the board's menu) has two settings. `1` changes which ROM set starts by itself (any set listed, or nothing: the menu then waits for a key) and `2` how long it waits (3, 6, 10 or 30 seconds). ENTER saves them to the card, `0` goes back without saving. A card that is missing or cannot be written says so.
+**Setup** (key `S` on the board's menu) has two settings: **At start** (any set listed that can start, or Stay in menu) and **Wait** (3, 6, 10 or 30 seconds). Up and down choose one, left and right change it. ENTER saves to the card and goes back, `0` goes back without saving. A card that is missing or cannot be written says so. Setup also shows the card's and the network's state and the build's date.
 
 | S1 button | Does |
 |---|---|
