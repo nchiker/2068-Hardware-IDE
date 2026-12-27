@@ -311,6 +311,8 @@ const TESTS = {
   'fpga-send-machine': test(['fpga/rtl', 'fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/send', 'fpga/build/send.mjs', 'fpga/gen.mjs', 'fpga/store/card.inc', 'tools/fpga-send.mjs', 'fpga/sim/t80', 'fpga/sim/jt49.mjs', 'fpga/sim/sd_model.v',     // ts_send with T80 and the real boot ROM
     'fpga/sim/spi/sd_card_model.h', 'fpga/sim/board/board_machine_top.v', 'fpga/sim/board/build.mjs', 'fpga/sim/boot/send_machine_bench.cpp']),
   'fpga-store-files': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js']),
+  // m: (fpga/RAMDISK_HIT_DESIGN.md part 1): the storage program's RAM disk on the JS bench, against the lab's part.
+  'fpga-store-ram': test(['fpga/store', 'fpga/boot/shared', 'fpga/build/store.mjs', 'fpga/sim/store', 'fpga/sim/boot/boot-bench.mjs', 'core/z80.js', 'core/storage-part.js']),
   // The network through the helper board (fpga/NET_WIRE.md): E1, the Z80 part on the JS bench; E2, the helper's C++ against the lab's hosts (needs g++).
   'fpga-net': test(['fpga/store', 'fpga/build/store.mjs', 'fpga/sim/store', 'core/z80.js', 'core/net-part.js', 'app/link-host.js']),
   'fpga-net-helper': test(['fpga/pico/net_helper', 'fpga/sim/store', 'core/net-part.js', 'app/link-host.js', 'app/web-host.js']),

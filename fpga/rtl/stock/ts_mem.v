@@ -14,6 +14,7 @@ module ts_mem (
   input  [7:0] f4, input exrom,
   input  ov_on, input ov_open,                            // F8 (F-75): a command bank is shown over slot 1 ($2000-$3FFF) and there is no such bank (reads $FF). Tie 0: stock
   input  vis,                                             // storage S2: the hidden map: $0000-$7FFF bank 2 pages 252-255 (the overlay's read path; never written), $8000-$FFFF bank 3 pages $FC-$FF. Tie 0: stock
+  input  [7:0] wpage,                                     // m:: in the hidden map, pages 8-255 show that 8K page of SDRAM bank 0 at $E000-$FFFF (ext_addr[22:21] = 01); 0-7: off, so the 2068's RAM cannot be reached. Tie 0: stock
   input  [15:0] cart_on, input [15:0] cart_wr, output cart_sel, output [3:0] cart_ix,
   input  map_on, input map_nomem, input map_prot, input [7:0] map_b8, input map_vid,   // map_vid (connected stage): the chunk shows video memory (bank 1): ext_addr[22:21] = 10, byte {map_b8[5:0], a[12:0]} of the 512K
   // F9 (F-82): this chunk shows added memory (bank 3 byte {map_b8, a[12:0]}), a slot with no memory (reads $FF, writes dropped), protected (writes dropped). Tie map_on 0: stock
@@ -52,7 +53,12 @@ module ts_mem (
             || (is_ex && ((ax >= 13'h0068 && ax <= 13'h01AA) || (ax >= 13'h08B0 && ax <= 13'h08B4)));
   wire [7:0] b8 = vis ? {6'b111111, a[14:13]} : map_b8;          // in the hidden map the upper half is pages $FC-$FF of bank 3 ($E000: the window, page $FF until S9)
   wire vid = map_vid && !vis, nomem = map_nomem && !vis, prot = map_prot && !vis, ovo = ov_open && !vis;
-  assign ext_addr = is_map ? (vid ? {2'b10, 2'b00, map_b8[5:0], a[12:0]} : {2'b11, b8, a[12:0]}) : {6'b000000, ext_old};
+`ifdef PLANT_RAM_NOGUARD
+  wire ramw = vis && c == 3'd7 && wpage != 8'd0;             // planted fault (bench only): the page guard off: the 2068's RAM (pages 1-7) can be reached
+`else
+  wire ramw = vis && c == 3'd7 && wpage[7:3] != 5'd0;
+`endif
+  assign ext_addr = ramw ? {2'b01, wpage, a[12:0]} : is_map ? (vid ? {2'b10, 2'b00, map_b8[5:0], a[12:0]} : {2'b11, b8, a[12:0]}) : {6'b000000, ext_old};
   assign ext_ov = (is_ov && !ovo) || is_cart;                 // a bank-2 byte at the board's own page (the command bank's or the cartridge's)
 `ifdef PLANT_CART_ROMWR
   wire cart_we = is_cart;                                     // planted fault (bench only): a ROM page of the cartridge takes writes

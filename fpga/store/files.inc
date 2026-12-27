@@ -54,13 +54,9 @@ FS_ERR: ld sp,(JOB_SP)      ; leave the job: CF set, A = the code
 
 SETFLAGS:                   ; A = the flags; MEDIA follows MOUNTED, the volume bit VOLREG, the visit on a write of $C4 the handles' own errors
         push bc
-        and ~(F_MEDIA | F_RDONLY | F_VOL | F_C4VIS) & $FF
+        and ~(F_MEDIA | F_RDONLY | F_VOL | F_C4VIS | F_MRAM) & $FF
         ld b,a
-        ld a,(WRST)
-        cp 2
-        jr nz,.rw
-        set 4,b             ; F_RDONLY
-.rw:    push hl
+        push hl
         ld a,(HREC+H_ERR)
         ld c,a
         ld a,(HREC+64+H_ERR)
@@ -74,17 +70,30 @@ SETFLAGS:                   ; A = the flags; MEDIA follows MOUNTED, the volume b
         pop hl
         jr z,.e
         set 5,b             ; F_C4VIS
-.e:
-        ld a,(VOLREG)
+.e:     ld a,(RAMKB)        ; m: exists
+        ld c,a
+        ld a,(RAMKB+1)
+        or c
+        jr z,.nr
+        set 7,b             ; F_MRAM
+.nr:    ld a,(VOLREG)
         or a
-        jr z,.v
-        set 6,b             ; F_VOL
-.v:     ld a,(MOUNTED)
+        jr z,.c
+        set 6,b             ; F_VOL: MEDIA and READ-ONLY are then m:'s
+        bit 7,b
+        jr z,.put
+        set 3,b
+        jr .put
+.c:     ld a,(WRST)
+        cp 2
+        jr nz,.rw
+        set 4,b             ; F_RDONLY
+.rw:    ld a,(MOUNTED)
         or a
-        ld a,b
-        jr z,.n
-        or F_MEDIA
-.n:     ld (FLAGS),a
+        jr z,.put
+        set 3,b             ; F_MEDIA
+.put:   ld a,b
+        ld (FLAGS),a
         out (P_FLAGS),a
         pop bc
         ret
@@ -112,6 +121,9 @@ MAIN:   ld a,$A5
         ld bc,4*64-1
         ld (hl),a
         ldir
+        call SETFLAGS
+        call RAMSTART       ; yields: a command that comes meanwhile waits in PEND
+        ld a,(FLAGS)
         call SETFLAGS
         jr .first
 .idle:  ld a,(FLAGS)
@@ -234,9 +246,11 @@ COMMAND:
         jr nz,.n5
         call FLUSHC
         jr .ran
-.n5:    cp 10
-        jr z,.not
-        ld a,(VOLREG)       ; 1, 2, 3, 6, 7, 8 use the volume up
+.n5:    cp 10               ; FORMAT: of m: only
+        jr nz,.n10
+        call FORMATC
+        jr .ran
+.n10:   ld a,(VOLREG)       ; 1, 2, 3, 6, 7, 8 use the volume up
         ld (VOLUSE),a
         xor a
         ld (VOLREG),a
@@ -433,6 +447,14 @@ NEEDCARD:
         or a
         jr z,.nx
         push hl
+        ld a,l
+        add a,H_VOL
+        ld l,a
+        bit 0,(hl)          ; a handle on m: has nothing to do with the card
+        pop hl
+        jr nz,.nx
+        ld a,(hl)
+        push hl
         cp 3                ; a file being written: its chain is forgotten, nothing of it goes to the card any more
         jr nz,.r
         push hl
@@ -486,31 +508,14 @@ OPENR:  ld (JOB_SP),sp
         call TAKENAME
         ld a,3
         ret c
-        ld a,(VOLUSE)       ; m: is not there
+        ld a,(VOLUSE)
         or a
-        ld a,1
-        scf
-        ret nz
+        jp nz,ROPENR
         call NEEDCARD
-        ld hl,HREC          ; a name that is being written is not read
-        ld b,4
-.u:     ld a,(hl)
-        cp 3
-        jr nz,.un
-        push hl
-        push bc
-        ld de,H_NAME
-        add hl,de
-        ld de,PAT
-        call NCMP
-        pop bc
-        pop hl
+        call WRBUSY         ; a name that is being written is not read
         ld a,10
         scf
         ret z
-.un:    ld de,64
-        add hl,de
-        djnz .u
         call ROOTOPEN
         ld de,PAT_FILES
         call FIND
@@ -560,6 +565,7 @@ OPENR:  ld (JOB_SP),sp
         ld (ix+H_SIC),a
         ld (ix+H_CACHED),a
         ld (ix+H_ERR),a
+        ld (ix+H_VOL),a     ; before PREFETCH and LOAD, which look at it
         ld a,BUFREGS/256    ; the result: the size
         out (P_PTRH),a
         ld a,R_RES
@@ -590,6 +596,47 @@ OPENR:  ld (JOB_SP),sp
         or a
         ret
 
+; Z if a handle that is writing on the volume VOLUSE has the name PAT
+WRBUSY: ld hl,HREC
+        ld b,4
+.u:     ld a,(hl)
+        cp 3
+        jr nz,.un
+        push hl
+        push bc
+        ld de,H_VOL
+        add hl,de
+        ld a,(VOLUSE)
+        cp (hl)
+        jr nz,.ov
+        ld de,H_NAME - H_VOL + $10000
+        add hl,de
+        ld de,PAT
+        call NCMP
+.ov:    pop bc
+        pop hl
+        ret z
+.un:    ld de,64
+        add hl,de
+        djnz .u
+        or 1
+        ret
+
+; the record's size -> $C8-$CB
+RESSIZE:
+        ld a,BUFREGS/256
+        out (P_PTRH),a
+        ld a,R_RES
+        out (P_PTRL),a
+        ld a,H_SIZE
+        call IXF
+        ld b,4
+.r:     ld a,(hl)
+        out (P_BUF),a
+        inc hl
+        djnz .r
+        ret
+
 ; the record's cluster is one the volume has
 CHECKCL:
         ld l,(ix+H_CL)
@@ -611,6 +658,8 @@ CHECKCL:
 ; the sector of H_POS into the handle's cache, when a piece is still to come and it is not there
 PREFETCH:
         call HREC_IX
+        bit 0,(ix+H_VOL)    ; m: has no sectors
+        ret nz
         bit 0,(ix+H_CACHED)
         ret nz
         call REMAIN
@@ -716,15 +765,7 @@ LOAD:   call HREC_IX
         out (P_PTRL),a
         ld a,(HNUM)
         out (P_PTRH),a
-        ld a,(HNUM)
-        add a,a
-        add a,CACHE/256
-        ld d,a
-        ld a,(ix+H_POS+1)
-        and 1
-        add a,d
-        ld h,a
-        ld l,0
+        call PIECEAT        ; HL = the piece
         push bc
         ld a,c              ; B for OTIR (0 = 256)
         ld b,a
@@ -743,6 +784,8 @@ LOAD:   call HREC_IX
         ld a,(ix+H_POS+3)
         adc a,0
         ld (ix+H_POS+3),a
+        bit 0,(ix+H_VOL)
+        call nz,RSTEP
         bit 0,(ix+H_POS+1)
         jr nz,.set
         ld (ix+H_CACHED),0
@@ -761,6 +804,33 @@ LOAD:   call HREC_IX
         set 2,d             ; S_LAST
 .more:  ld a,d
         out (P_STATE),a
+        ret
+
+; HL = where the next piece is: in the handle's cache, or on m: its block (the window is then on it). Keeps BC.
+PIECEAT:
+        bit 0,(ix+H_VOL)
+        jr nz,.ram
+        ld a,(HNUM)
+        add a,a
+        add a,CACHE/256
+        ld d,a
+        ld a,(ix+H_POS+1)
+        and 1
+        add a,d
+        ld h,a
+        ld l,0
+        ret
+.ram:   ld e,(ix+H_CL)
+        ld d,(ix+H_CL+1)
+        dec de
+        jp BLKAT
+; on m:, on to the next block. Keeps BC.
+RSTEP:  ld e,(ix+H_CL)
+        ld d,(ix+H_CL+1)
+        dec de
+        call CHGET
+        ld (ix+H_CL),l
+        ld (ix+H_CL+1),h
         ret
 
 ; handle HNUM: its buffer is used up and more is to come
@@ -814,11 +884,14 @@ DIRC:   ld (JOB_SP),sp
         ret nz
         ld a,(VOLUSE)
         or a
+        jr z,.card
+        call RAMNONE
         ld a,1
         scf
-        ret nz
-        call NEEDCARD
-        ld a,BUFREGS/256
+        ret z
+        jr .args
+.card:  call NEEDCARD
+.args:  ld a,BUFREGS/256
         out (P_PTRH),a
         ld a,R_ARG
         out (P_PTRL),a
@@ -841,6 +914,9 @@ DIRC:   ld (JOB_SP),sp
         ld bc,255
         ld (hl),a
         ldir
+        ld a,(VOLUSE)
+        or a
+        jp nz,RDIR
         call ROOTOPEN
         ld de,PAT_FILES
         call FIND
@@ -859,19 +935,28 @@ DIRC:   ld (JOB_SP),sp
         jr nz,.l
         call LISTNAME
         jr c,.l
+        ld bc,$1C           ; the size
+        add hl,bc
+        call DIRTAKE
+        jr nc,.l
+        jr DIRSHOW
+
+; NAMEBUF is a name of the folder, HL its size (4 bytes): passed over (DSKIP), or into the page. CF set: the page is full and there is more.
+DIRTAKE:
         ld de,(DSKIP)
         ld a,d
         or e
         jr z,.take
         dec de
         ld (DSKIP),de
-        jr .l
+        ret                 ; (CF clear: the OR above)
 .take:  ld a,(DN)
         cp 16
         jr c,.add
         ld a,1
         ld (DMORE),a
-        jr DIRSHOW
+        scf
+        ret
 .add:   add a,a
         add a,a
         add a,a
@@ -883,13 +968,12 @@ DIRC:   ld (JOB_SP),sp
         ld bc,12
         ldir
         pop hl
-        ld bc,$1C           ; the size
-        add hl,bc
         ld bc,4
         ldir
         ld hl,DN
         inc (hl)
-        jr .l
+        or a
+        ret
 
 ; the page -> the end of the handle's buffer; a page of no entries leaves the count at 256
 DIRSHOW:
@@ -927,6 +1011,8 @@ DIRSHOW:
         or S_XORCLR
         out (P_STATE),a
         call HREC_IX
+        ld a,(VOLUSE)
+        ld (ix+H_VOL),a
         ld (ix+H_MODE),2
         ld (ix+H_ERR),0
         or a
@@ -1005,9 +1091,7 @@ NAMEPART:
 INFOC:  ld (JOB_SP),sp
         ld a,(VOLUSE)
         or a
-        ld a,1
-        scf
-        ret nz
+        jp nz,RINFO
         call NEEDCARD
         in a,(P_FRAME)
         ld (INFT0),a

@@ -60,6 +60,15 @@ function cardPatch(s) {
   return s;
 }
 
+// tests/fpga-store-load.mjs: --bank0-out FILE writes SDRAM bank 0 from byte $FC000 to $10FFFF (m:'s chain map, directory and first 64K of data) at the end of the run
+function bank0Patch(s) {
+  const rep = (a, b) => { if (s.split(a).length !== 2) throw new Error('machine_bench.cpp (bank 0): ' + a.slice(0, 60) + ' not found once'); s = s.replace(a, () => b); };
+  rep('    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }', '    else if (a == "--bank0-out" && i + 1 < argc) { b0Out = argv[++i]; note(a); }\n    else { fprintf(stderr, "unknown option %s\\n", a.c_str()); return 2; }');
+  rep('int main(int argc, char** argv) {', 'static std::string b0Out;\nint main(int argc, char** argv) {');
+  rep('  std::vector<u8> ramend(49152);\n', '  if (!b0Out.empty()) { FILE* of = fopen(b0Out.c_str(), "wb"); if (!of) return 2; for (u32 a = 0xFC000; a < 0x110000; a++) { top->b0_addr = a; top->eval(); fputc(top->b0_q, of); } fclose(of); }\n  std::vector<u8> ramend(49152);\n');
+  return s;
+}
+
 const NET_CPP = ['net_helper.cpp', 'web_rules.cpp', 'pretend.cpp'].map((f) => 'fpga/pico/net_helper/' + f);
 // Network E3: --net-helper puts the pretend network on the machine's serial line (net_scene.h); a line NETWIRE bytes-in bytes-out at the end.
 function netPatch(s) {
@@ -76,7 +85,7 @@ export async function buildBoardMachine({ card = false, ram = 'sdram', video = f
   const { verilog } = await buildBench({ log });
   const name = 'machine-' + (bootRun ? 'bootrun' : hdmi ? 'hdmi' : video ? 'video' : ram) + (plant ? '-' + plant.toLowerCase().replaceAll(',', '-') : '') + (scTop !== 3 ? '-sc' + scTop : '') + (top !== 2 ? '-top' + top : '') + (scld2 ? '-scld2' : '') + (loaderSerial ? '' : '-rel') + (card ? '-card' : '') + (romCard ? '-romcard' : '') + (net ? '-net' : ''), dir = BOARD_OUT + name + '/';
   mkdirSync(dir, { recursive: true });
-  const cpp = dir + 'bench.cpp', plain = card ? cardPatch(boardMachineSource(video, bootRun, scld2)) : boardMachineSource(video, bootRun, scld2), src = net ? netPatch(plain) : plain;
+  const cpp = dir + 'bench.cpp', plain = card ? bank0Patch(cardPatch(boardMachineSource(video, bootRun, scld2))) : boardMachineSource(video, bootRun, scld2), src = net ? netPatch(plain) : plain;
   let have = ''; try { have = readFileSync(cpp, 'utf8'); } catch {}
   if (have !== src) writeFileSync(cpp, src);
   const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, 'fpga/rtl/board/ts_rom24k.v', 'fpga/rtl/board/ts_bootrom.v', 'fpga/rtl/board/ts_board_mem.v', 'fpga/rtl/board/ts_gw.v', 'fpga/rtl/board/ts_dma.v', 'fpga/rtl/board/ts_dma_mv.v', 'fpga/rtl/board/ts_doors.v', 'fpga/rtl/board/ts_gateway.v', 'fpga/rtl/board/ts_ay2.v', 'fpga/rtl/board/ts_visit.v', 'fpga/rtl/board/ts_store.v', 'fpga/rtl/board/ts_uart_rx.v', 'fpga/rtl/board/ts_net.v', ...(bootRun || card ? ['fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v'] : []), ...(video ? ['fpga/rtl/ts_tmds.v', 'fpga/rtl/board/ts_doubler.v', 'fpga/rtl/board/ts_framecrc.v', 'fpga/rtl/ts_hdmi.v', ...(hdmi ? ['fpga/rtl/ts_hdmi_xs.v'] : [])] : []), 'fpga/rtl/board/ts_sdram_port.v', 'fpga/rtl/board/ts_sdram.v', 'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v', ...(scld2 ? list('fpga/rtl/scld2/') : []), ...(net ? NET_CPP : [])];

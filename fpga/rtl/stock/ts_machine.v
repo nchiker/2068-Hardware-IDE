@@ -40,7 +40,7 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
   output latch_o, output flash_o,  // R1: one tick at line 39, T 0, phase 0 (the shown picture and view offset latch); the FLASH phase
   // Storage S2 (fpga/STORAGE_BRIEF.md section 3): the hidden entry (ts_visit). vis: the hidden map; vsub/vbyte: the byte the CPU takes in place of memory's; vwin: the doors, the slow door's tag and the frame request's
   // count are off; vint: the interrupt line is held off. Outputs: v_start (T1 of a fetch that starts an instruction), v_take (a memory read's byte is taken). Tie the inputs 0: stock.
-  input vis, input vsub, input [7:0] vbyte, input vwin, input vint, output v_start, output v_take`ifdef TRACE_BENCH
+  input vis, input [7:0] wpage, input vsub, input [7:0] vbyte, input vwin, input vint, output v_start, output v_take`ifdef TRACE_BENCH
   , // T80 observation
   output [15:0] dbg_a, output [7:0] dbg_do, output [6:0] dbg_pins, output dbg_intack_n, output [7:0] dbg_di, output dbg_int_n, output dbg_cen, output [2:0] dbg_phase,
   output dbg_row_new, output [7:0] dbg_f4, output [7:0] dbg_ff, output dbg_t1, output [1:0] dbg_cyc1, output dbg_due,
@@ -123,7 +123,7 @@ module ts_machine #(parameter TOP = 2, SCLD2 = 0, SC_TOP = 3) (
 `endif
   );
   ts_mem u_mem (.clk(clk), .tick(tick_m), .ph(ph), .rd_ev(rd_ev), .wr_ev(wr_ev), .tag(tag), .a(a), .dout(cpu_do), .mreq_n(mreq_n), .rd_n(rd_n), .wr_n(wr_n),
-    .f4(f4), .vis(vis), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .cart_on(cart_on), .cart_wr(cart_wr), .cart_sel(cart_sel), .cart_ix(cart_ix), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .map_vid(map_vid), .mem_byte(mem_byte), .ext_pick(ext_pick), .ext_ov(ext_ov), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
+    .f4(f4), .vis(vis), .wpage(wpage), .exrom(exrom), .ov_on(ov_on), .ov_open(ov_open), .cart_on(cart_on), .cart_wr(cart_wr), .cart_sel(cart_sel), .cart_ix(cart_ix), .map_on(map_r), .map_nomem(map_nomem), .map_prot(map_prot), .map_b8(map_b8), .map_vid(map_vid), .mem_byte(mem_byte), .ext_pick(ext_pick), .ext_ov(ext_ov), .dp_use(dp_use), .dp_we(dp_we), .dp_addr(dp_addr), .dp_din(dp_din), .dp_q(dp_q),
     .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata),
     .vid_addr(vid_addr), .vid_q(vid_q), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack)
 `ifdef TRACE_BENCH

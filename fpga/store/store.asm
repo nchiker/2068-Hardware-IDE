@@ -37,6 +37,8 @@ WORKSTEP:
         ld (VOLREG),a
         ld (FREEOK),a
         ld (ECODE),a
+        ld (RAMKB),a        ; (SETFLAGS looks at it, maybe before MAIN has run)
+        ld (RAMKB+1),a
         push bc
         ld hl,MAIN
         call DRV_INIT
@@ -81,6 +83,7 @@ WORKSTEP:
         include "fat.inc"
         include "files.inc"
         include "write.inc"
+        include "ram.inc"
     IFDEF NET
         include "net.inc"
     ENDIF

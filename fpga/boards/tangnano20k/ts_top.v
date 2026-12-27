@@ -138,17 +138,18 @@ module ts_top(input clk27, input clk_ms,
   reg mvh = 1'b0; always @(posedge clk_mach) if (sc_mode != 3'd0 || sc_d_act) mvh <= 1'b1; else if (!mv_busy) mvh <= 1'b0;
   reg mvf = 1'b0; always @(posedge clk_mach) if (spd_eff != 2'd0) mvf <= 1'b1; else if (!mv_busy) mvf <= 1'b0;
   // ---- storage S2 (fpga/STORAGE_BRIEF.md): the registers $C0-$CF and the hidden entry of the storage program
+  wire [7:0] st_wpage;                                                                              // m:: the page of the storage program's window
   wire v_start, v_take, vis, vsub, vwin, vint, st_bsel, st_bwe, st_bbusy, v_go; wire [7:0] vbyte, st_bq, st_bwd; wire [10:0] st_bra, st_bwa;
   ts_storage u_store(.clk(clk_mach), .rst(mrst), .forget(mem_forget), .on(gw_on), .loaded(st_stor), .force_v(nt_trap), .reg_sel(gw_sel_o),
     .v_start(v_start), .v_take(v_take), .a(a_o), .line(vline), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
-    .vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .sel(st_sel_c), .q(st_q_c), .bsel(st_bsel), .b_ra(st_bra), .b_q(st_bq), .b_we(st_bwe), .b_wa(st_bwa), .b_wd(st_bwd), .b_busy(st_bbusy), .go(v_go));
+    .vis(vis), .wpage(st_wpage), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .sel(st_sel_c), .q(st_q_c), .bsel(st_bsel), .b_ra(st_bra), .b_q(st_bq), .b_we(st_bwe), .b_wa(st_bwa), .b_wd(st_bwd), .b_busy(st_bbusy), .go(v_go));
   wire boot_open;      // the boot latch (ts_romctl, below): high while the boot program runs
   // ---- network E3 (fpga/NET_WIRE.md): the registers $D0-$DF and the serial line to the helper board; it shares the storage program, its visits and the store's block RAM
   ts_net u_net(.clk(clk_mach), .rst(mrst), .forget(mem_forget), .on(gw_on), .loaded(st_stor), .vis(vis), .boot(boot_open), .reg_sel(gw_sel_o),
     .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .sel(nt_sel), .q(nt_q),
     .fetch_go(fetch_go), .a(a_o), .home0(!f4_o[0] && st0), .read_take(read_take), .di_take(di_take),
     .bsel(nt_bsel), .b_ra(nt_bra), .b_q(st_bq), .b_we(nt_bwe), .b_wa(nt_bwa), .b_wd(nt_bwd), .b_busy(st_bbusy || st_bwe), .trap(nt_trap), .rx(net_rx), .tx(net_tx));
-  ts_machine #(.TOP(TOP), .SCLD2(SCLD2), .SC_TOP(SC_TOP)) u_m(.vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .v_start(v_start), .v_take(v_take),
+  ts_machine #(.TOP(TOP), .SCLD2(SCLD2), .SC_TOP(SC_TOP)) u_m(.vis(vis), .wpage(st_wpage), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .v_start(v_start), .v_take(v_take),
     .mw_rd(mw_rd), .mw_wr(mw_wr), .clk(clk_mach), .tick(1'b1), .rst(mrst), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .pix_valid(pix_valid), .pix_line(pix_line), .pix_col(pix_col), .pix_c(pix_c), .frame_start(frame_start), .keys_n(keys_n), .ear(ear), .joy0_n(8'hFF), .joy1_n(8'hFF),
     .speaker(speaker), .mic(mic), .ay_mix(ay_mix), .dump_req(dump_req), .dump_addr(dump_addr), .dump_q(dump_q), .dump_ack(dump_ack), .m1_addr(m1_addr), .ph_o(ph), .ff_o(ff_o), .border_o(border_o),

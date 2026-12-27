@@ -30,7 +30,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   // F7 (BOOT_SKIP form, F7_BRIEF.md part 3): the ROM map as bench inputs (no ts_romctl: the latch is closed, Classic or a map from bank 2) and a bank-2 backdoor into the model's array (byte address b2_addr[20:0], lane order of F-45)
   , input bs_home_sd, input bs_ex_sd, input [7:0] bs_banks, input [1:0] bs_ceil, input bs_stor, input bs_vforce, input [15:0] bs_cart_on, input [15:0] bs_cart_wr,      // bs_cart_*: the cartridge's pages (F-223; bank 2 page 236 + {exrom, chunk}); not used in BOOT_RUN
   // storage S2 (tests/fpga-store-door.mjs): a visit's ticks (vx_o), its starts' places (vst_o: a fetch starts an instruction), the frame request as ts_irq holds it (vreq_o), this T-state is a 1x entry (va_o); vf_o: visits begun
-  output vx_o, output vh_o, output vst_o, output vreq_o, output va_o, output [31:0] vf_o, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, output [2:0] border_q
+  output vx_o, output vh_o, output vst_o, output vreq_o, output va_o, output [31:0] vf_o, input b2_we, input [20:0] b2_addr, input [7:0] b2_din, output [7:0] b2_q, input [20:0] b0_addr, output [7:0] b0_q, output [2:0] border_q
   , output [31:0] wk_reads, output [31:0] wk_held, output [31:0] wk_writes, output [31:0] wk_bad, output [31:0] wk_yield, output [31:0] wk_early, output [31:0] wk_hit, output [31:0] wk_stale, output [31:0] wk_free                  // W1: the waits checked against their jobs' go clocks, and the take strobes
   , output mw_o                                                                                      // W1: the CPU is held for the memory in this tick (a stop of the memory wait)
   , output dx_o                                                                                      // W3: a tick of the DMA hold's extension (the CPU held longer than the lab's hold)
@@ -164,15 +164,16 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   reg mvh = 1'b0; always @(posedge clk) if (sc_mode != 3'd0 || sc_d_act) mvh <= 1'b1; else if (!mv_busy) mvh <= 1'b0;
   reg mvf = 1'b0; always @(posedge clk) if (mv_fast) mvf <= 1'b1; else if (!mv_busy) mvf <= 1'b0;
   // ---- storage S2 (fpga/STORAGE_BRIEF.md): the registers $C0-$CF and the hidden entry of the storage program
+  wire [7:0] st_wpage;                                                                              // m:: the page of the storage program's window
   wire v_start, v_take, vsub, vwin, vint, st_bsel, st_bwe, st_bbusy, v_go; wire [7:0] vbyte, st_bq, st_bwd; wire [10:0] st_bra, st_bwa;
   ts_storage u_store(.clk(clk), .rst(rst_eff), .forget(g_forget), .on(gw_on || bs_stor), .loaded(rc_stor), .force_v(bs_vforce || nt_trap), .reg_sel(g_sel),
     .v_start(v_start), .v_take(v_take), .a(a_o), .line(vline), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
-    .vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .sel(st_sel_c), .q(st_q_c), .bsel(st_bsel), .b_ra(st_bra), .b_q(st_bq), .b_we(st_bwe), .b_wa(st_bwa), .b_wd(st_bwd), .b_busy(st_bbusy), .go(v_go));
+    .vis(vis), .wpage(st_wpage), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .sel(st_sel_c), .q(st_q_c), .bsel(st_bsel), .b_ra(st_bra), .b_q(st_bq), .b_we(st_bwe), .b_wa(st_bwa), .b_wd(st_bwd), .b_busy(st_bbusy), .go(v_go));
   ts_net u_net(.clk(clk), .rst(rst_eff), .forget(g_forget), .on(gw_on || bs_stor), .loaded(rc_stor), .vis(vis), .boot(boot_open), .reg_sel(g_sel),
     .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .sel(nt_sel), .q(nt_q),
     .fetch_go(fetch_go), .a(a_o), .home0(!f4_o[0] && st0), .read_take(read_take), .di_take(di_take),
     .bsel(nt_bsel), .b_ra(nt_bra), .b_q(st_bq), .b_we(nt_bwe), .b_wa(nt_bwa), .b_wd(nt_bwd), .b_busy(st_bbusy || st_bwe), .trap(nt_trap), .rx(net_rx), .tx(net_tx));
-  ts_machine #(.TOP(TOP), .SCLD2(SC), .SC_TOP(SC_TOP)) u_m (.vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .v_start(v_start), .v_take(v_take),
+  ts_machine #(.TOP(TOP), .SCLD2(SC), .SC_TOP(SC_TOP)) u_m (.vis(vis), .wpage(st_wpage), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .v_start(v_start), .v_take(v_take),
     .mw_rd(mw_rd), .mw_wr(mw_wr), .clk(clk), .tick(tick && ready_m), .rst(rst_eff), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),
     .keys_n(keys_n), .ear(ear), .joy0_n(joy0_n), .joy1_n(joy1_n), .ay_mix(ay_mix), .dump_req(1'b0), .dump_addr(14'd0), .dump_q(), .dump_ack(), .m1_addr(), .ph_o(), .ff_o(), .border_o(border_q), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .xio_sel(xio_sel), .xio_q(xio_q),
     .cart_on(cart_on), .cart_wr(cart_wr), .cart_sel(cart_sel), .cart_ix(cart_ix),
@@ -290,6 +291,8 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   // the bank-2 backdoor: word {2'b10, b2_addr[20:2]} of the model (bank 2), byte lane b2_addr[1:0]
 `ifndef RAM_BRAM
   wire [20:0] b2w = {2'b10, b2_addr[20:2]};
+  wire [20:0] b0w = {2'b00, b0_addr[20:2]};                             // bank 0, read only (m:'s place, tests/fpga-store-load.mjs)
+  assign b0_q = model.mem[b0w] >> (8 * b0_addr[1:0]);
   assign b2_q = model.mem[b2w] >> (8 * b2_addr[1:0]);
   always @(posedge clk) if (b2_we) begin
     case (b2_addr[1:0])
@@ -297,7 +300,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
     endcase
   end
 `else
-  assign b2_q = 8'd0;
+  assign b2_q = 8'd0; assign b0_q = 8'd0;
 `endif
   // the RAM backdoor
 `ifdef RAM_BRAM

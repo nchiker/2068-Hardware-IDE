@@ -16,7 +16,8 @@ export function crc16Byte(crc, v) { let c = crc ^ (v << 8); for (let i = 0; i < 
 // card: the byte-level card of fpga/sim/boot/boot-bench.mjs (select, exchange), or none. spiT: T-states a byte takes at 7.056 MHz with the CPU at 8x, where visits run (32 machine clocks, a T-state a
 // clock). A read or write of $C1 while a transfer runs waits for its end, as the hardware holds the CPU (ts_spi hold).
 // helper: what answers the network's serial line (net-helper.mjs); with it s.net is the network's hardware and s.netio its registers $D0-$DF (net-hw.mjs).
-export function createStoreBench({ prog, card = null, spiT = 32, helper = null, byteT, maxT = helper ? 2e8 : 1e6 } = {}) {
+// ramWindow false: a bitstream without m:'s window (a write to $DF does nothing). bank0: SDRAM bank 0 (2 MB), for a bench that keeps m: over a new one.
+export function createStoreBench({ prog, card = null, spiT = 32, helper = null, byteT, maxT = helper ? 2e8 : 1e6, ramWindow = true, bank0 = new Uint8Array(0x200000) } = {}) {
   const hidden = new Uint8Array(0x10000);
   hidden.set(prog, 0);
   const s = {
@@ -25,8 +26,9 @@ export function createStoreBench({ prog, card = null, spiT = 32, helper = null, 
     T: 0, spiBusyUntil: 0, spiCtl: 0, crc: 0, rx: 0xFF, exited: false, ret: 0, maxVisitT: 0, visits: 0,
   };
   if (helper) s.net = createNetHw({ buf: s.buf, helper, now: () => s.T, byteT });
-  const windowPages = new Map();
-  const win = () => { let w = windowPages.get(s.window); if (!w) { w = new Uint8Array(0x2000); windowPages.set(s.window, w); } return w; };
+  const work = new Uint8Array(0x2000);                       // $E000 with the window off: bank 3 page $FF
+  const win = () => (s.window >= 8 ? bank0.subarray(s.window * 0x2000, s.window * 0x2000 + 0x2000) : work);
+  s.bank0 = bank0;
   const spiStart = (b) => { s.rx = card ? card.exchange(b) : 0xFF; s.spiBusyUntil = s.T + spiT * ((s.spiCtl & 2) ? 1 : 18) / ((s.spiCtl & 4) ? 2 : 1); };
   const bus = {
     fetch(a) { s.T += 4; return hidden[a]; },
@@ -72,7 +74,7 @@ export function createStoreBench({ prog, card = null, spiT = 32, helper = null, 
         case P.buf: s.buf[s.ptr] = v; s.ptr = (s.ptr + 1) & 0x7FF; break;
         case P.ptrLo: s.ptr = (s.ptr & 0x700) | v; break;
         case P.ptrHi: s.ptr = (s.ptr & 0xFF) | ((v & 7) << 8); break;
-        case P.frame: s.window = v; break;
+        case P.frame: if (ramWindow) s.window = v; break;
         case P.sel: s.exited = true; break;
         default: throw new Error('OUT to port ' + port.toString(16) + ' in a visit');
       }
@@ -85,7 +87,7 @@ export function createStoreBench({ prog, card = null, spiT = 32, helper = null, 
   s.visit = (regs, causes = 0) => {
     const st = cpu.state;
     Object.assign(st, regs);
-    s.ret = st.pc; s.cause |= causes; s.exited = false; s.visits++;
+    s.ret = st.pc; s.cause |= causes; s.exited = false; s.visits++; s.window = 0;
     st.r = (st.r & 0x80) | ((st.r + 1) & 0x7F);                  // the replaced fetch (a JP)
     st.pc = 0x0010;
     const t0 = s.T;

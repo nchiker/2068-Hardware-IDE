@@ -44,7 +44,7 @@ P_BUF    equ $D9            ; read/write: the byte at the buffer pointer; the po
 P_PTRL   equ $DB            ; write: buffer pointer, low
 P_PTRH   equ $DD            ; write: buffer pointer, high. Buffers: handle h at h*$100 (0-3); register page at $400; network buffers $500-$6FF
 P_FRAME  equ $DF            ; read: frame count, 8 bits
-P_WINDOW equ $DF            ; write: the page shown at $E000-$FFFF (not built until S9: the window is page $FF)
+P_WINDOW equ $DF            ; write: the page of SDRAM bank 0 (8K pages 8-255) shown at $E000-$FFFF, for m: (ram.inc); 0-7: off, the window is work RAM (bank 3 page $FF). The start of every visit sets it to 0
 P_SEL    equ $E1            ; read: the program's chosen handle ($C4)
 P_EXIT   equ $E1            ; write: end of the visit (the next JP 0 returns)
 

@@ -15,8 +15,11 @@ module ts_store (
   // the block RAM, shared with the command store (ts_gw)
   output bsel, output [10:0] b_ra, input [7:0] b_q, output b_we, output [10:0] b_wa, output [7:0] b_wd, input b_busy,
   input  [8:0] line,
-  output trap, output exit_w
+  output trap, output exit_w,
+  output reg [7:0] wpage                                     // m: (fpga/RAMDISK_HIT_DESIGN.md 1.3): the page of SDRAM bank 0 the storage program's window shows ($DF); 0 outside a visit, so every visit starts with it off
 );
+  initial wpage = 8'd0;
+  always @(posedge clk) if (rst || !vis) wpage <= 8'd0; else if (io_wr && on && io_addr == 8'hDF) wpage <= io_wdata;
   wire cpage = io_addr == 8'h2F && reg_sel[7:4] == 4'hC;      // the program's side: the pair. The raw ports $C0-$CF stay the stock machine's
   wire vpage = io_addr[0] && (io_addr[7:4] == 4'hD || io_addr == 8'hE1);
   assign sel = on && (vis ? vpage : cpage);
@@ -165,13 +168,13 @@ module ts_storage (
   input  io_wr, input [7:0] io_addr, input [7:0] io_wdata, input io_rd_start, input io_rd_take,
   // to ts_machine
   output vis, output vsub, output [7:0] vbyte, output vwin, output vint,
-  output sel, output [7:0] q,
+  output sel, output [7:0] q, output [7:0] wpage,
   // to ts_gw's block RAM
   output bsel, output [10:0] b_ra, input [7:0] b_q, output b_we, output [10:0] b_wa, output [7:0] b_wd, input b_busy,
   output go
 );
   wire trap, exit_w;
   ts_store u_store (.clk(clk), .rst(rst), .forget(forget), .on(on), .loaded(loaded), .vis(vis), .reg_sel(reg_sel), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
-    .sel(sel), .q(q), .bsel(bsel), .b_ra(b_ra), .b_q(b_q), .b_we(b_we), .b_wa(b_wa), .b_wd(b_wd), .b_busy(b_busy), .line(line), .trap(trap), .exit_w(exit_w));
+    .sel(sel), .q(q), .bsel(bsel), .b_ra(b_ra), .b_q(b_q), .b_we(b_we), .b_wa(b_wa), .b_wd(b_wd), .b_busy(b_busy), .line(line), .trap(trap), .exit_w(exit_w), .wpage(wpage));
   ts_visit u_visit (.clk(clk), .rst(rst), .trap(trap || force_v), .start(v_start), .take(v_take), .exit_w(exit_w), .a(a), .vis(vis), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .go(go));
 endmodule

@@ -1284,7 +1284,9 @@ WRCACHE:
         jp WRSECT
 
 ; BC = bytes (0..256) from the start of the handle's buffer onto the end of the file. A full sector is written.
-PUT:    ld (PUTN),bc
+PUT:    bit 0,(ix+H_VOL)
+        jp nz,RPUT
+        ld (PUTN),bc
         xor a
         ld (PUTI),a
 .l:     ld bc,(PUTN)
@@ -1408,11 +1410,13 @@ EMPTY:  ld a,(HNUM)
         ld a,c
         jp SETERR
 .job:   ld (JOB_SP),sp
+        bit 0,(ix+H_VOL)
+        jr nz,.put
         ld a,(MOUNTED)
         or a
         ld a,6
         jp z,FS_ERR
-        ld bc,256
+.put:   ld bc,256
         call PUT
         ld a,(HNUM)
         out (P_HANDLE),a
@@ -1422,7 +1426,9 @@ EMPTY:  ld a,(HNUM)
 
 ; ---------------------------------------------------------------- FLUSH and CLOSE: what is in the buffer, then the folder
 ; CF, A = the error
-SAVEIT: ld (JOB_SP),sp
+SAVEIT: bit 0,(ix+H_VOL)
+        jp nz,RSAVE
+        ld (JOB_SP),sp
         call NEEDCARD
         ld a,(ix+H_ERR)     ; the card was started again: this file is lost
         or a
@@ -1608,6 +1614,8 @@ SAVEIT: ld (JOB_SP),sp
 
 ; what was taken for this file and is in no folder goes back. Never fails: what cannot be freed stays as lost clusters.
 DROPIT: ld (JOB_SP),sp
+        bit 0,(ix+H_VOL)
+        jp nz,RDROP
         ld a,H_FIRST
         call IXF
         call ZERO4
@@ -1721,11 +1729,16 @@ INUSE:  ld hl,HREC
         jr z,.nx
         push hl
         push bc
-        ld de,H_NAME
+        ld de,H_VOL
+        add hl,de
+        ld a,(VOLUSE)
+        cp (hl)
+        jr nz,.ov           ; the same name on the other volume is another file
+        ld de,H_NAME - H_VOL + $10000
         add hl,de
         ld de,PAT
         call NCMP
-        pop bc
+.ov:    pop bc
         pop hl
         ret z
 .nx:    ld de,64
@@ -1770,9 +1783,7 @@ OPENW:  ld (CLOSING),a      ; the mode, kept
         ret c
         ld a,(VOLUSE)
         or a
-        ld a,1
-        scf
-        ret nz
+        jp nz,ROPENW
         call NEEDCARD
         call INUSE
         ld a,10
@@ -1941,17 +1952,8 @@ OPENW:  ld (CLOSING),a      ; the mode, kept
         call CACHEH
         call CARD_READ
         jp c,EREAD
-.done:  ld a,BUFREGS/256    ; the result: the size
-        out (P_PTRH),a
-        ld a,R_RES
-        out (P_PTRL),a
-        ld a,H_SIZE
-        call IXF
-        ld b,4
-.r:     ld a,(hl)
-        out (P_BUF),a
-        inc hl
-        djnz .r
+.done:  ld (ix+H_VOL),0
+        call RESSIZE        ; the result: the size
         ld a,(HNUM)
         out (P_HANDLE),a
         xor a
@@ -1976,9 +1978,7 @@ ERASEC: ld (JOB_SP),sp
         ret c
         ld a,(VOLUSE)
         or a
-        ld a,1
-        scf
-        ret nz
+        jp nz,RERASE
         call NEEDCARD
         call INUSE
         ld a,10
