@@ -9,12 +9,11 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 - **The public download is not updated:** it is still the `fb20f13` build, without any of these.
 
 ## The owner still has to check by eye
-**Passed, owner at the board (2026-12-27):** `LOAD "c:check"` (`docs/OWNER_CHECK.md`) on the flash release build: every Classic + \* check passed except card out and in, skipped (the owner cannot reach the card with the USB-C power cable plugged in). Program 2 (LeapNext, `c:checkln`) also passed, every check. Card out and in (check 11) passed too, the same day. Still to do: the by-hand list in `docs/OWNER_CHECK.md`.
+**Passed, owner at the board (2026-12-27):** `LOAD "c:check"` (`docs/OWNER_CHECK.md`) on the flash release build: every Classic + \* check passed except card out and in, skipped (the owner cannot reach the card with the USB-C power cable plugged in). Program 2 (LeapNext, `c:checkln`) also passed, every check. Card out and in (check 11) passed too, the same day. Saving a LeapNext program on `m:` and loading it (by-hand item 6) passed too (the owner, by hand, 2026-12-27, relayed by the LeapNext session). Still to do: items 1-5 of the by-hand list in `docs/OWNER_CHECK.md`.
 
 - Power-up from flash: the menu appears.
 
 ## Left
-- RAM disk: a LeapNext program saved on `m:` (by-hand item 6).
 - Item 3, part 2: the video ROM for modes 3-6 (`fpga/SCREEN_LINK_BRIEF.md`; the screen watch does not follow a later change of `$58/$59`).
 - Item 4, network: E1-E3 done; E4 and E5 need a Pico 2 W, which the owner does not have yet. Open questions: `fpga/NET_WIRE.md` section 5. Pins 52 and 53 are also the monitor's DDC lines; they worked with the owner's monitor. Wiring: `fpga/PICO_BRIDGE.md`.
 - LeapNext: all `docs/LEAPNEXT_CHANGES.md` rows are sent (2026-12-27).

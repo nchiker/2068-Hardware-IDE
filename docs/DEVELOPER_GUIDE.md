@@ -70,7 +70,7 @@ node tools/fpga-card.mjs DIR --leapnext PATH
 - `DIR` is a new or empty folder on your computer. Copy `ROMS`, `CARTS` and `FILES` from it to the root of the card.
 - `PATH` is a folder holding `leapnext-0.rom`, `leapnext-1.rom` and `leapnext-banks.bin`.
   - LeapNext (build `925600560c4b`, version 3.0.0) is in the download's `ROMS/LEAPNEXT` folder. Its source is at https://github.com/nchiker/LeapNext.
-  - To build the card with LeapNext yourself, use `--leapnext roms`: this repo holds the same build.
+  - To build the card with LeapNext yourself, use `--leapnext roms`. This repo's `roms/` now holds a newer LeapNext (build `6391bcb1effc`) than the download; for the download's build, check out `fb20f13` first.
   - Leave `--leapnext` off for no LeapNext.
 - **For speed:** make a file `SPEED.TXT` holding `8` in `ROMS/CLASSICX`, `ROMS/LEAPNEXT` and `ROMS/LEAPV2`. Without it a set stays at 1x. CLASSIC (row 0) is always 1x.
 - For tapes, make a folder `TAPES` and copy `.TAP` files into it. Use names of up to 8 characters (the menu shows short names). The whole card layout is in 7.4.
@@ -84,6 +84,8 @@ To build your own release build you need Gowin EDA 1.9.11.03 Education, run as `
 node fpga/build/build.mjs ts --release
 openFPGALoader -b tangnano20k out/fpga/build/ts_release/impl/pnr/ts_release.fs
 ```
+
+A build from the current `main` also has four things the download does not, and this guide describes the download: the RAM disk `m:`, the sprite overlap answer `$84` (`HIT`), stock `PRINT` and `PLOT` in modes 1 and 2, and a fix for lost video memory writes.
 
 If you were given a `.fs` file, load that with the same `openFPGALoader` line. It loads into RAM, so load again after power-off. The older `ts2068-fpga-5f6c272.fs` download does not have most of what this guide describes.
 
@@ -723,7 +725,7 @@ DELETE "log.txt"
 | `ROMS/STORAGE.BIN` | the program behind `c:` |
 | `TAPES/*.TAP` | tapes for the menu |
 | `CARTS/*.DCK` | cartridges |
-| `FILES/` | the `c:` drive (the download has `DEMO.TAP`) |
+| `FILES/` | the `c:` drive (the download has `DEMO.TAP`, `TS2068.TAP`, `WOW.TAP`, `EARTH.TAP`, `EARTH.PAL`, `LEAPSHOW.BAS`) |
 
 The download's `TAPES` holds `CHIPS`, `SPRITES`, `FLIP`, `PICTURE`, and `CARTS` holds `TEST.DCK`.
 

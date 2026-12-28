@@ -7,13 +7,15 @@ The Tang Nano 20K board has been used on 2026-12-19 for the video test pattern (
 
 This section is current; the sections below it were written as the work went and are history where they disagree. Details are in `docs/STATUS.md`, done and left in `docs/FPGA_PROGRESS.md`, tried and never tried in `docs/DEVELOPER_GUIDE.md` 4.1.
 
-**Tried on the Tang Nano 20K** (built from the source, one board, owner at the monitor): the stock 2068, its ROM read from the SD card; a menu of ROM sets on the card; Classic+\*; up to 1,792K of added memory and the DMA; SCLD 2 picture modes 1 to 4 with the drawing engine, second picture, windows (at 4x), sprites, `FILL` and `CIRCLE`; circles in modes 5 and 6; 1x, 2x, 4x and 8x (above 1x the processor may wait for memory; the speed tests of 8x used a debug build); sound over HDMI, the second AY in the demos; cartridges; storage (`c:`) from LeapNext; files sent from a PC to the card over USB; the network with a pretend helper on the Pico; a USB keyboard through a Raspberry Pi Pico.
+**Tried on the Tang Nano 20K** (built from the source, one board, owner at the monitor): the stock 2068, its ROM read from the SD card; a menu of ROM sets on the card; Classic+\*; up to 1,792K of added memory and the DMA; SCLD 2 picture modes 1 to 4 with the drawing engine, second picture, windows (at 4x), sprites, `FILL` and `CIRCLE`; circles and sprites in modes 5 and 6; video DMA; sprite overlap `$84`; the RAM disk `m:`; stock `PRINT` and `PLOT` into modes 1 and 2; the new keys; faster scrolling with a window open; several files open for writing; a card pulled out and put back; 1x, 2x, 4x and 8x (above 1x the processor may wait for memory; the speed tests of 8x used a debug build); sound over HDMI, the second AY in the demos; cartridges; storage (`c:`) from LeapNext; files sent from a PC to the card over USB; the network with a pretend helper on the Pico; a USB keyboard through a Raspberry Pi Pico.
 
-**In the source, not yet tried on the board:** video DMA; sprites in modes 5 and 6; the new keys; faster scrolling with a window open; several files open for writing; a card pull-out; tapes picked from the card menu. The newest boot menu (with the Setup page) is in the board's flash and the owner has seen it; saving on Setup has never been tried on a real card.
+The newest of these passed the owner's check programs on the board on 2026-12-27 (`docs/OWNER_CHECK.md`), on the release build in flash, which also has a fix for lost video memory writes. The public download does not have the RAM disk, `$84`, the stock-screen link or that fix.
 
-**Not built:** the RAM disk `m:` (started on a branch), sprite overlap `$84`, the stock-screen link and screen ROMs, a real network (needs a Pico 2 W). The string drawing command stays lab only.
+**In the source, not yet tried on the board:** tapes picked from the card menu. The newest boot menu (with the Setup page) is in the board's flash and the owner has seen it; saving on Setup has never been tried on a real card.
 
-**Last release build** (the new menu): no timing violations, setup slack 1.574 ns, 41 of 46 block RAMs, 93% of slices.
+**Not built:** the screen ROM for modes 3-6, a real network (needs a Pico 2 W). The string drawing command stays lab only.
+
+**Last release build** (F-234): no timing violations, setup slack 0.862 ns.
 
 **Public download:** built from commit `fb20f13` (2026-12-27). It has file transfer, modes 5 and 6, the newer boot menu and the network part, which has only been tried with a pretend helper (no real connections yet).
 

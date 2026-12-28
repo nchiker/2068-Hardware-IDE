@@ -3,7 +3,7 @@
 Two programs walk through the checks one at a time and end with a results screen. At each check: ENTER runs it, `s` skips it,
 `q` shows the results; afterwards `r` does it again. From the results screen, type a check's number to redo it.
 **Press keys only when the screen asks:** an early key can be lost. CAPS SHIFT + SPACE stops a program.
-Rehearsed in the simulator (2026-12-27); **not yet run on the board**, not tried on a Pi 400.
+Both programs passed on the board (the owner, 2026-12-27, flash release build). Not tried on a Pi 400.
 
 ## Put the files on the card
 
@@ -58,7 +58,7 @@ scrolling windows, RAM disk at 1x, sound and PLAY, new keys with Shift.
    back to what you had. Saving here has never been tried on a real card.
 5. **Menu tape and cartridge:** press `T` in the menu, pick a tape, start Classic and type `LOAD ""`. Back in the menu, press
    `C` and pick the test cartridge; it starts by itself. (To take it out: `C`, then `N`.)
-6. **A LeapNext program on `m:`** (straight after program 2, `checkln` still loaded), each line then ENTER:
+6. **A LeapNext program on `m:`** (passed by hand, the owner, 2026-12-27, as relayed by the LeapNext session; not to be redone) (straight after program 2, `checkln` still loaded), each line then ENTER:
 
        :ramdisk 64
        (ENTER)

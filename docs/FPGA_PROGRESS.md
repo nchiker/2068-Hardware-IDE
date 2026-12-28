@@ -12,20 +12,19 @@ Details and figures: the top of `docs/STATUS.md`. To carry on the work: `docs/HA
 - RAM disk `m:` and sprite overlap `$84` (2026-12-27, debug build; monitor not seen).
 - Screen watch: stock `PRINT`, `PLOT`, `DRAW` and `LIST` into modes 1 and 2 (2026-12-27, debug build at 8x; the picture memory equals the lab's; monitor not seen). 
 - A CPU write to video memory while the engine draws is no longer lost (SC3, F-234; 2026-12-27, debug build at 1x and 8x, board probe and a LeapNext scroll).
-- In flash since 2026-12-27: the release build with all of the above. On it only the menu's file listing has been tried.
+- In flash since 2026-12-27: the release build with all of the above. The owner's two check programs passed on it (2026-12-27, `docs/OWNER_CHECK.md`): also video DMA, sprites in modes 5 and 6, the new keys, faster scrolling with a window open, several files open for writing, and card out and in.
 
 ## Merged, not yet tried on the board
-- Video DMA; sprites in modes 5 and 6.
-- New keys (`$20-$25`); faster scrolling with a window open; several files open for writing; card pull-out; tapes picked from the card menu.
+- Tapes picked from the card menu.
 - Saving on the new menu's Setup page: never tried on a real card. (The owner has seen the final menu from the board's flash.)
 
 ## Public download
 Commit `fb20f13` (2026-12-27): with the newer boot menu and network E3 (pretend helper only; no real connections; the Pico file is keyboard only).
 
 ## Left, in order (`docs/HANDOFF_FPGA_NEXT.md`)
-1. RAM disk `m:`: in flash; left: LeapNext at 1x and a program saved on `m:`, and a run on the release build.
-2. Sprite overlap `$84`: in flash, passed on the debug build; left: a look at the monitor (flicker) and a run on the release build.
-3. BASIC's `PRINT` and `PLOT` in the new modes (the stock-screen link): modes 1 and 2 in flash; left: a look at the monitor, and the video ROM for modes 3-6.
+1. RAM disk `m:`: done; passed on the release build (a LeapNext program saved on `m:` and loaded passed by hand, the owner, 2026-12-27, relayed by the LeapNext session).
+2. Sprite overlap `$84`: in flash, passed on the release build (the owner, 2026-12-27).
+3. BASIC's `PRINT` and `PLOT` in the new modes (the stock-screen link): modes 1 and 2 in flash, passed on the release build (the owner, 2026-12-27); left: the video ROM for modes 3-6.
 4. Network E4 and E5 (need a Pico 2 W).
 
 Also: a write to video memory during a `FILL` can still be painted over (`docs/ACCURACY.md` SC3, meant so); the carrier board needs its own build. The public download has none of the work after `fb20f13`.

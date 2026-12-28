@@ -1,8 +1,8 @@
 # The `*` commands (ROM plan step 4, built 2026-11-30)
 
 New BASIC commands with the **stock ROM unchanged**. In the lab: **ROM → Classic + * commands** (it adds memory
-and the SCLD 2 by itself). Design: `FOUNDATIONS.md`. **[T]** = tested in the simulator. **Nothing has run on a
-Pi 400 or been designed in an FPGA.**
+and the SCLD 2 by itself). Design: `FOUNDATIONS.md`. **[T]** = tested in the simulator. The lab has run on a
+Pi 400, and Classic + * commands runs on the FPGA board (Tang Nano 20K; `FPGA_PROGRESS.md`). A feature is not tried on a Pi 400 unless its section says so.
 
 ## The commands
 | Command | Does | Bank |
@@ -144,7 +144,7 @@ tried on a Pi 400.
   Outside parts: none. Memory: bank 3's 300 bytes of code. Timing: the note is set a few instructions before it is used.
 
 ## Motion: two pictures, the camera, sprites (step F, built 2026-12-04) **[T `tests/scld2-pictures.mjs` 23, `tests/scld2-offset.mjs` 21, `tests/scld2-sprites.mjs` 50, `tests/motion-words.mjs` 79, `tests/motion.mjs` 11, `tests/manual-motion.mjs` 52 lines]**
-**On the FPGA (Tang Nano 20K, SCLD 2 rest R1):** the two pictures, the camera and FLASH are built (not sprites, and not the `*` words above, which need their banks). In the FPGA: six block RAMs of cell records, a latch at line 39 and a few small adders. Outside: the second 192K of the SDRAM's video memory. Compared with the simulator on the bench; on the board the demo `demos/scld2-flip.tap` runs with no late lines, its pictures not yet seen on a monitor. Figures: `fpga/figures/scld2-connected.md`. Not tried on a Pi 400.
+**On the FPGA (Tang Nano 20K, SCLD 2 rest R1):** the two pictures, the camera, FLASH and sprites are built, and the `*` words above run with Classic + * commands (`*hit` answers 0 in the public download; `FPGA_PROGRESS.md`). In the FPGA: six block RAMs of cell records, a latch at line 39 and a few small adders. Outside: the second 192K of the SDRAM's video memory. Compared with the simulator on the bench; on the board the demo `demos/scld2-flip.tap` runs with no late lines, its pictures not yet seen on a monitor. Figures: `fpga/figures/scld2-connected.md`. Not tried on a Pi 400.
 
 All but `*sprites` in bank F0 above the gate (`rom-ext/commands/bank-f0.asm`); each needs mode 1-6, else **J Invalid I/O device** (a number out of range is **B**). Syntax and examples: `manual/index.html`, "Motion".
 | Word | Does |

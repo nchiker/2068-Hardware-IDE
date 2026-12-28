@@ -122,7 +122,7 @@ PRINT "HELLO"
 <li><b>Machine</b> tab: ROM, processor speed (1x, 2x, 4x, 8x), memory, video and extras. What you choose is kept; on the Pi it is kept on the card and the machine starts that way next time. If the computer cannot run the speed at full speed (a Pi 400 at 8x), the lab steps down to the next speed after a few seconds and says so.</li>
 <li><b>Volume:</b> the slider beside <b>Sound on</b>. It is kept with your choices.</li>
 <li><b>Demos</b> tab: each demo fits the machine it needs, restarts it and explains itself on the screen.</li>
-<li><b>System</b> tab (Pi card image only): Network (join Wi-Fi) and Update (check for a newer lab). Not tried on a Pi 400 yet.</li>
+<li><b>System</b> tab (Pi card image only): Network (join Wi-Fi) and Update (check for a newer lab). Both have been used on a Pi 400.</li>
 </ul>
 
 <h2 id="commands">Commands</h2>
@@ -315,7 +315,7 @@ PRINT #4;"ONE"
 <pre class="syn">SAVE "c:name" [LINE n | CODE a,n | SCREEN$ | DATA v()]
 LOAD "c:name" [CODE [a] | SCREEN$ | DATA v()]
 VERIFY "c:name" ...   MERGE "c:name"</pre>
-<p>The stock words, with a name that starts <code>c:</code>, use a file on the storage card (the Media tab has the files). <code>c:hi</code> is <code>HI.TAP</code>; a name with a dot is taken as typed; 8 letters at most. The file is a tape on disk, so stock <code>LOAD</code> from a tape deck reads a file <code>SAVE</code> wrote, and <code>LOAD "c:game"</code> reads a stock .TAP. A <code>c:</code> SAVE does not ask <i>Start tape</i> and does not wait. <code>t:</code> is the tape and a name with no prefix is the tape. <code>m:</code> (RAM disk) gives <b>J</b> for now.</p>
+<p>The stock words, with a name that starts <code>c:</code>, use a file on the storage card (the Media tab has the files). <code>c:hi</code> is <code>HI.TAP</code>; a name with a dot is taken as typed; 8 letters at most. The file is a tape on disk, so stock <code>LOAD</code> from a tape deck reads a file <code>SAVE</code> wrote, and <code>LOAD "c:game"</code> reads a stock .TAP. A <code>c:</code> SAVE does not ask <i>Start tape</i> and does not wait. <code>t:</code> is the tape and a name with no prefix is the tape. <code>m:</code> is the <a href="#ramdisk">RAM disk</a>.</p>
 <p><b>Limits.</b> No such file: <b>F Invalid file name</b>. No card: <b>J Invalid I/O device</b>. End of the file under <code>LOAD</code>: <b>R Tape loading error</b>. <code>BREAK</code>: <b>D BREAK - CONT repeats</b>; a file being saved keeps the part flushed. A file of several blocks is read as a tape by the program's own <code>LOAD ""</code>. <code>SAVE ... CODE</code> from ROM addresses to <code>c:</code> or <code>n:</code> saves what is paged in while the file is written: the Extension ROM below 8192 and the command bank from 8192 to 16383, where stock tape saves the Home ROM. The Files on c: demo ran on a Pi 400; the limits above were not tried there.</p>
 <pre>10 PRINT "HI"
 SAVE "c:hi"
@@ -330,12 +330,12 @@ PRINT PEEK 40000</pre>
 
 <h3 id="cat">CAT</h3>
 <pre class="syn">CAT [ "c:" ]</pre>
-<p>Stock's own word, typed with no comma (the machine accepts it: a stock 2068 refuses it). Lists the files: name and size, <i>scroll?</i> as stock when the screen is full, then the free bytes. Works alone, in a program line, and with other statements (<code>CAT : PRINT "X"</code>). <code>CAT "m:"</code> and <code>CAT "x"</code> give <b>J Invalid I/O device</b>. Any other argument is refused when typed.</p>
+<p>Stock's own word, typed with no comma (the machine accepts it: a stock 2068 refuses it). Lists the files: name and size, <i>scroll?</i> as stock when the screen is full, then the free bytes. Works alone, in a program line, and with other statements (<code>CAT : PRINT "X"</code>). <code>CAT "m:"</code> lists the <a href="#ramdisk">RAM disk</a> (<b>J Invalid I/O device</b> if it is not made). <code>CAT "x"</code> gives <b>J</b>. Any other argument is refused when typed.</p>
 <pre>CAT</pre>
 
 <h3 id="erase">ERASE</h3>
 <pre class="syn">ERASE "c:name"</pre>
-<p>Stock's own word, typed with no comma. Deletes a file; the name may be an expression (<code>ERASE "c:"+a$</code>). No such file or a bad name: <b>F Invalid file name</b>. No prefix (the tape) or <code>m:</code>: <b>J Invalid I/O device</b>. <code>FORMAT</code> and <code>MOVE</code> are stock's for now.</p>
+<p>Stock's own word, typed with no comma. Deletes a file; the name may be an expression (<code>ERASE "c:"+a$</code>). No such file or a bad name: <b>F Invalid file name</b>. No prefix (the tape): <b>J Invalid I/O device</b>. <code>ERASE "m:x"</code> deletes from the <a href="#ramdisk">RAM disk</a>.</p>
 <pre>ERASE "c:hi"</pre>
 
 <h3 id="open">OPEN # and CLOSE #</h3>
@@ -692,7 +692,7 @@ PRINT ATTR (5,10);SCREEN$ (5,10)</pre>
 <li>Not covered: tape, printer or the second display file during a command; cartridges; memory nearly full.</li>
 <li>A command that runs long must watch <code>BREAK</code> itself. None is that long now.</li>
 <li><b>On a Pi 400:</b> the speed page and the demos ran at a real 2068's speed (2026-12-07 and 12-08; what the monitor showed, the sound as heard and the Pi's keys were not judged by those runs). <code>*STORE</code> and <code>*FETCH</code> were typed there once. <b>The network has not been tried on a Pi.</b> Top speeds are optional there.</li>
-<li>The FPGA form is in development: it has storage, but not yet the RAM disk or a real network, among other things (<code>docs/FPGA_OVERVIEW.md</code> says what runs). Each device has a "how it could be built" note in <code>docs/COMMANDS.md</code>.</li>
+<li>The FPGA form is in development: it has storage and, in the current source (not yet the public download), the RAM disk, but not a real network, among other things (<code>docs/FPGA_OVERVIEW.md</code> says what runs). Each device has a "how it could be built" note in <code>docs/COMMANDS.md</code>.</li>
 </ul>
 
 <p><a class="back" href="#top">&uarr; Contents</a> &nbsp; <a class="back" href="../index.html" onclick="if (history.length === 1) { window.close(); return false; }">&larr; Back to the lab</a></p>
