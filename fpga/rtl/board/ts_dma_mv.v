@@ -101,7 +101,12 @@ module ts_dma_mv (
   wire arr_s = sf && aok_v && (d_ok != aok);                    // above 1x a word arrives as a toggle of d_ok (the port, F-98); up to two reads are in flight
   wire [3:0] bA = (nrd == 2'd1) ? (down ? {2'b00, sa[1:0]} + 4'd1 : 4'd4 - {2'b00, sa[1:0]}) : 4'd4;   // above 1x: the bytes the word in flight carries (the first word is partial)
   wire more2 = nb > {9'd0, bA};                                                                   // a second word is needed past the one in flight
-  wire rd_c = run && !vw && !fill && s_sd && (sf ? (oc == 2'd0 ? more_w : (oc == 2'd1 && !cwv && !nwf && more2)) : (!rinfl && more_w)) && !nwf && !pace_skip;
+`ifdef PLANT_DMA_NWF
+  wire nwf_rd = 1'b0;                                       // planted fault (bench only): a read is issued while the next word waits in the port's d_q (the bench check below must fire)
+`else
+  wire nwf_rd = nwf;
+`endif
+  wire rd_c = run && !vw && !fill && s_sd && (sf ? (oc == 2'd0 ? more_w : (oc == 2'd1 && !cwv && !nwf_rd && more2)) : (!rinfl && more_w)) && !nwf_rd && !pace_skip;
   wire wr_ready = (wqf || owf) && !rinfl;                   // above 1x: a word to write (a write goes first: one job at a time, never a read and a write in one tick)
   wire rd_now = tick && (sf ? (jfree && !wr_ready) : ph == 3'd0) && rd_c;
   assign d_rd = rd_now || first_rd;

@@ -39,8 +39,8 @@ C6, 2026-12-22, Gowin V1.9.11.03, GW2AR-18 (20,736 cells, 10,368 slices, 46 bloc
 
 | Build | Cells | Registers | Slices | Block RAM | Worst setup / hold, ns | Violations |
 |---|---|---|---|---|---|---|
-| **Release, TOP = 3, after the space trims (313484d, 2026-12-28)** | 17,296 | 7,217 | 9,465 (91%) | 42 | **1.115** / - | 0 / 0 |
-| **Debug `--lean`, the same (313484d)** | 18,649 | 7,851 | 9,943 (96%) | 44 | **0.305** / - | 0 / 0 |
+| **Release, TOP = 3, after the space trims (313484d, 2026-12-28)** | 17,296 | 7,217 | 9,465 (91%) | 42 | **1.115** / 0.074 | 0 / 0 |
+| **Debug `--lean`, the same (313484d)** | 18,649 | 7,851 | 9,943 (96%) | 44 | **0.305** / 0.213 | 0 / 0 |
 | **Release, TOP = 2 (badf74e)** | 11,512 | 5,092 | 7,637 (74%) | 36 | **0.608** / 0.211 | 0 / 0 |
 | **Debug, TOP = 2 (badf74e)** | 14,824 | 7,043 | 9,053 (87%) | 39 | **0.750** / 0.211 | 0 / 0 |
 | **R1 with F-180 (5e3b347): release** (second picture, camera, FLASH; one build) | 11,942 | 5,310 | 7,934 (77%) | 39 | **1.663** / 0.218 | 0 / 0 |

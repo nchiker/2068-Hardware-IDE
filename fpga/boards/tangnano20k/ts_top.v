@@ -26,7 +26,7 @@
 `endif
 // RELEASE (node fpga/build/build.mjs ts --release): what the fit is judged on. Left out: the report chain (ts_readback: stats, CRC, screen dump and every counter only it reads), pin 70 and its receiver, every developer frame on
 // both pins, both 256-byte frame buffers, the image route over the serial pin. Kept: the machine, stock video, DMA, doors, the SD loader, S1, the clock check, AY, HDMI sound, the speaker, the matrix, USB keys on pin 71, the tape
-// player (its inputs held in preserved registers, or it would be pruned), the SCLD 2. Same ports; uart_tx carries only ts_send (boot mode).
+// player, the SCLD 2. Same ports; uart_tx carries only ts_send (boot mode).
 `ifdef RELEASE
 `define TS_REL 1
 `else

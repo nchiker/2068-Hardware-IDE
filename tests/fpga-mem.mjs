@@ -105,12 +105,13 @@ if (part === 'move') {
   const want = GROUP === 'all' ? Object.keys(GROUPS) : [GROUP];
   if (want.some((g) => !GROUPS[g])) { console.error('usage: node tests/fpga-mem.mjs move <' + Object.keys(GROUPS).join('|') + '>'); process.exit(2); }
   // [define, scenario, what, the kinds that count as found]
-  const PLANTS = [['PLANT_DMA_NODOWN', 'f9-mv-ovl', 'an overlapping copy upwards in memory always runs from the bottom (a down copy run upwards)', ['ram']], ['PLANT_DMA_LANE', 'f9-mv-a', 'the target byte lane one off', ['ram']], ['PLANT_DMA_D32', 'f9-mv-sweep', 'display bytes land one T-state late (D = 32; one clock late, D = 25 or 23, is under the picture\'s 8-tick groups: not detectable, F-91)', ['pic']]];
+  const PLANTS = [['PLANT_DMA_NODOWN', 'f9-mv-ovl', 'an overlapping copy upwards in memory always runs from the bottom (a down copy run upwards)', ['ram']], ['PLANT_DMA_LANE', 'f9-mv-a', 'the target byte lane one off', ['ram']], ['PLANT_DMA_NWF', 'f9-mv-cross', 'a read is issued while the next word waits in the port\'s d_q: the movers\' own check must stop the bench', ['fatal']], ['PLANT_DMA_D32', 'f9-mv-sweep', 'display bytes land one T-state late (D = 32; one clock late, D = 25 or 23, is under the picture\'s 8-tick groups: not detectable, F-91)', ['pic']]];
   const mach = await buildBoardMachine({ ram: 'sdram' });
   const plants = {}; for (const [pl] of PLANTS) if (GROUP === 'all' || GROUP === 'plants') plants[pl] = await buildBoardMachine({ ram: 'sdram', plant: pl });
-  const go = (bench, tag, scenario, pic) => {
+  const go = (bench, tag, scenario, pic, fatal = false) => {
     const frames = MV_FRAMES[scenario] ?? 4, js = traceCached(scenario, frames, { stops: 'after', ...(pic ? { frames: true } : {}) }), hdl = RUN + tag;
     const b = spawnSync(bench.exe, [js.prefix, hdl, '--replay', 'none', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, ...(pic ? ['--frames'] : [])], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    if (fatal) return { fired: b.status !== 0 && /d_q changed/.test(b.stdout + b.stderr), status: b.status };
     if (b.status !== 0) { fail(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300)); return null; }
     const fl = /MVFLAGS late (\d+) bad (\d+)/.exec(b.stdout);
     let r; try { r = compare(js.prefix, hdl); } catch (e) { fail(tag + ': the compare could not run: ' + e.message); return null; }
@@ -124,7 +125,8 @@ if (part === 'move') {
     if (!ok) fail(sc + ' did not pass');
   }
   if (GROUP === 'all' || GROUP === 'plants') for (const [pl, sc, what, kinds] of PLANTS) {
-    const x = go(plants[pl], 'plant-' + pl.toLowerCase(), sc, kinds.includes('pic')); if (!x) continue;
+    const x = go(plants[pl], 'plant-' + pl.toLowerCase(), sc, kinds.includes('pic'), kinds.includes('fatal')); if (!x) continue;
+    if (kinds.includes('fatal')) { console.log('planted ' + pl + ' (' + what + '; ' + sc + '): ' + (x.fired ? 'found (the bench check stopped it)' : 'NOT FOUND (exit ' + x.status + ')')); if (!x.fired) fail('planted ' + pl + ' was not found'); continue; }
     const found = exitCodeOf(x.r) !== 0 ? kinds.includes(x.r.kind) : (x.pics && x.pics.result !== 'match' && kinds.includes('pic'));
     console.log('planted ' + pl + ' (' + what + '; ' + sc + '): ' + (found ? 'found' + (exitCodeOf(x.r) !== 0 ? ' at row ' + x.r.row + ', kind ' + x.r.kind : ', kind pic (frame ' + x.pics.frame + ', x ' + x.pics.x + ', y ' + x.pics.y + ')') : 'NOT FOUND'));
     if (!found) fail('planted ' + pl + ' was not found');
