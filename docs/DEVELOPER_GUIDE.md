@@ -174,7 +174,7 @@ Punctuation keys type their symbol (`*` is Shift+8). The layout is US. On the st
 | `LOAD "c:..."`, `LOAD ... PICTURE` from the card | |
 | the stock ROM loaded from the card | |
 | LeapNext files: save, list, load, delete | |
-| modes 5 and 6 (circles from LeapNext) | DMA to video memory; sprites in modes 5 and 6 |
+| modes 5 and 6 (circles from LeapNext) | DMA to video memory; sprites in modes 5 and 6 (both passed later, on a newer build) |
 | files sent from the PC (7.8) | saving on the Setup page |
 | network, with a pretend helper on the Pico (firmware not in the download) | a real network (needs a Pico 2 W) |
 
@@ -820,7 +820,7 @@ These were not run for this guide.
 
 ## 9. Not in this build
 
-- Built and published, but not yet tried on a board: DMA or `MEMCOPY` to video memory (banks 256-319), and sprites in picture modes 5 and 6.
+- DMA or `MEMCOPY` to video memory (banks 256-319) and sprites in picture modes 5 and 6 are in the download but were not tried on a board when it was published. Both passed on the board with a later build (2026-12-27).
 - Real network connections (`w:`, `n:`). The download has the machine's side; it has passed on the board only with a pretend helper in a Pico firmware built from source (2026-12-26; `fpga/PICO_BRIDGE.md`). A real network needs a Pico 2 W and is not built.
 - The RAM disk `m:` (`FORMAT "m:"`, LeapNext's `RAMDISK`).
 - The sprite overlap question `$84`: `HIT`, `@hit` and `*hit` answer 0.
