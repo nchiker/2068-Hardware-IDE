@@ -397,6 +397,7 @@ A line-buffer pixel is {drawn, sprite number (6), colour (8)}. The odd buffer is
 **Limit 600 cells (E), 1 block RAM (shared with R5).** This is the least certain estimate in the plan.
 
 **What the lab does**
+- **Built (2026-12-28, F-231 and F-236):** the watch in modes 1-6, `$58-$5A` with the view's scale, the `$5C` wait (`fpga/SCREEN_LINK_PART2.md`). Not built: the video ROM, the letter and pixel coming, the colour operations.
 - With `$45` bit 0, a write to `$4000-$5AFF` marks its cell. Marked cells are redrawn from stock memory before any command or question, before `$47`, before a DMA to video, and once a frame.
 - While the screen bank is in, in modes 1 and 2, writes are *held* and drawn when it closes, unless a letter or copy already drew the cell. Modes 3-6 never hold. `$45` bit 3 drops writes.
 - `$4B`: the next 8 rows and colour byte of one cell are a letter in the current colours (row = new byte, or old XOR new with OVER). `$4C`: the same for one pixel. `$4D-$4F`: the current colours and their saved copies.

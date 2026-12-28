@@ -13,7 +13,7 @@ The newest of these passed the owner's check programs on the board on 2026-12-27
 
 **In the source, not yet tried on the board:** tapes picked from the card menu. The newest boot menu (with the Setup page) is in the board's flash and the owner has seen it; saving on Setup has never been tried on a real card.
 
-**Not built:** the screen ROM for modes 3-6, a real network (needs a Pico 2 W). The string drawing command stays lab only.
+**In the source, not yet on the board:** stock `PRINT` and `PLOT` in modes 3-6, stretched (F-236). **Not built:** the screen ROM for modes 3-6, a real network (needs a Pico 2 W). The string drawing command stays lab only.
 
 **Last release build** (F-234): no timing violations, setup slack 0.862 ns.
 

@@ -4,7 +4,7 @@
 "use strict";
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, spawn } from 'node:child_process';
 import { makeRoms } from '../../build/roms.mjs';
 import { buildBoot } from '../../build/boot.mjs';
 import { buildBoardMachine } from '../board/machine_build.mjs';
@@ -50,10 +50,27 @@ export function machineCheck(RUN, tag0, version = 3) {
   const benches = new Map();
   const tallNames = new Set();                 // programs whose reference had a frame of two rows a line (reference() is called before run())
   const benchOf = async (plant = '') => { if (!benches.has(plant)) benches.set(plant, await buildBoardMachine({ ram: 'sdram', scld2: true, plant })); return benches.get(plant); };
-  function run(bench, name, frames, tag, extra = []) {
+  function argsOf(bench, name, frames, tag, extra) {
     const tall = tallNames.has(name);
     const js = traceCached('sc4-' + name, frames, { stops: 'after' }), out = RUN + tag;
-    const b = spawnSync(bench.exe, [js.prefix, out, '--replay', 'none', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', '--sc-fill', '--sc-frames', out + '.frames', '--no-regs', ...(tall ? ['--sc-tall'] : []), ...extra].map(String), { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    return { tall, out, args: [js.prefix, out, '--replay', 'none', '--hdl-ports', 'F4,FF,odd', '--mach-edge', '0', '--banks', 5, '--bank2', b2, '--mem', 1, '--dma', 1, '--sc-dump', out + '.sc', '--sc-fill', '--sc-frames', out + '.frames', '--no-regs', ...(tall ? ['--sc-tall'] : []), ...extra].map(String) };
+  }
+  function run(bench, name, frames, tag, extra = []) {
+    const a = argsOf(bench, name, frames, tag, extra);
+    const b = spawnSync(bench.exe, a.args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+    return result(b, a, tag);
+  }
+  // as run, without blocking: several runs of one bench at once
+  async function runAsync(bench, name, frames, tag, extra = []) {
+    const a = argsOf(bench, name, frames, tag, extra);
+    const b = await new Promise((done) => {
+      const p = spawn(bench.exe, a.args, { cwd: ROOT }); let stdout = '', stderr = '';
+      p.stdout.on('data', (d) => { stdout += d; }); p.stderr.on('data', (d) => { stderr += d; });
+      p.on('close', (status) => done({ status, stdout, stderr }));
+    });
+    return result(b, a, tag);
+  }
+  function result(b, { tall, out }, tag) {
     if (b.status !== 0) throw new Error(tag + ': the bench exited ' + b.status + ': ' + b.stdout.slice(-300) + b.stderr.slice(-300));
     const dump = readFileSync(out + '.sc'), ramFile = readFileSync(out + '.ramend'), ram = ramFile.subarray(ramFile.length - 49152), pal = dump.subarray(524288);
     const data = readFileSync(out + '.frames'), pics = [], planes = tall ? 4 : 2;
@@ -112,5 +129,5 @@ export function machineCheck(RUN, tag0, version = 3) {
     }
     return out;
   }
-  return { reference, run, check, benchOf };
+  return { reference, run, runAsync, check, benchOf };
 }

@@ -1,6 +1,6 @@
 // Ours (connected stage C2, fpga/SCLD2_CONNECT_BRIEF.md 3.5, decisions F-150 (6) J1-J3, F-153, F-154), MIT. The join: the engine (scld2_engine), the registers the front does not answer (scld2_regs) with the palette RAM
 // (scld2_pal), the record RAM (scld2_rec), the display (scld2_disp), the second picture and camera (scld2_motion, R1) and the engine's SDRAM client (scld2_ebuf). The covered cells of windows 2-7 come from scld2_cover (R5). Everything is in the machine clock.
-// CPU side (brief 3.1): c_req holds an access to register c_reg ($40-$7F minus $40) until c_ack; cpu_hit (the front answers $41 $47 $4A $50-$59) picks who answers, then scld2_motion's ($46 $5B-$5D $64 $68-$6B), everything else is scld2_regs. J3: c_rdata is registered once
+// CPU side (brief 3.1): c_req holds an access to register c_reg ($40-$7F minus $40) until c_ack; cpu_hit (the front answers $41 $47 $4A $50-$5A) picks who answers, then scld2_motion's ($46 $5B-$5D $64 $68-$6B), everything else is scld2_regs. J3: c_rdata is registered once
 // (valid from the clock after c_ack, the access's performing clock) and c_wait is the front's/regs' wait registered once, so it falls with c_rdata, never earlier.
 // SDRAM side: the engine's requests (m_*) go through scld2_ebuf (step EB, fpga/ENGINE_MEMORY_BRIEF.md), which moves lines of 4 words as jobs (ej_t, ej_we, ej_h, ej_line; its words cross on clk_sd). The display's word requests (d_*) go straight out (the caller takes them with d_ack and answers on d_rvalid/d_rdata); slot_want
 // is high while a display word is pending (F-154: the engine never raises it; refresh and tape are the memory side's).
@@ -34,15 +34,11 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
 );
   // ---- the screen watch ($45)
   wire fill_o, mark_o;
-  wire e_busy, sw_act, flush_wait, dma_bsy, int_start, sweep_o; wire [4:0] p_idx; wire [7:0] wp_q, link, vl, vt;
+  wire e_busy, sw_act, flush_wait, dma_bsy, int_start, sweep_o, view_wr; wire [4:0] p_idx; wire [7:0] wp_q, link, vl, vt; wire [1:0] vs;
   wire w_hit = c_reg == 6'h05;
   wire c_dem = c_req & c_we & (((c_reg == 6'h12) & (c_wdata != 8'd0)) | (c_reg == 6'h07));
-  // a start must not meet a mode write, or a $5C access (R1-1)
-`ifdef PLANT_MEET
-  wire w_block = c_req & (c_reg == 6'h01);                        // bench only: the start does not stay away from $5C (R1-1 then has to hold)
-`else
-  wire w_block = c_req & ((c_reg == 6'h01) | (c_reg == 6'h1C));
-`endif
+  // a start must not meet a mode write. A $5C access waits for a sweep or a due redraw instead (scld2_motion; with $5C here too, the walker would wait for the CPU and the CPU for the walker)
+  wire w_block = c_req & (c_reg == 6'h01);
   // ---- the engine
   wire e_hit, e_ack, e_wait, mode_wr, drawn, set; wire [7:0] e_rdata;
   wire m_hit, m_ack_c, m_wait_c; wire [7:0] m_rdata_c;
@@ -58,12 +54,12 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
     .r_addr(r_addr), .r_re(r_re), .r_we(r_we), .r_d(r_d), .r_q(r_q), .r_hold(r_hold), .c_addr(c_addr), .c_row(c_row), .c_run(c_run), .c_desc(c_desc), .c_q(c_q), .any_cov(any_cov), .c_busy(c_busy), .c_cnt(c_cnt), .wm_we(wm_we), .wm_a(wm_a), .wm_d(wm_d),
     .m_req(m_req), .m_we(m_we), .m_addr(m_addr), .m_be(m_be), .m_wdata(m_wdata), .m_ack(m_ack), .m_idle(m_idle), .m_rvalid(m_rvalid), .m_rdata(m_rdata),
     .busy(e_busy), .run(run), .start(start), .slot_v(slot_v), .q_req(q_req), .q_done(q_done), .q_we(q_we), .q_idx(q_idx), .q_d(q_d), .q_n(q_n), .q_m(q_m),
-    .int_start(int_start), .sw_act(sw_act), .flush_wait(flush_wait), .wp_q(wp_q), .sweep_o(sweep_o), .p_idx_o(p_idx), .view_left_o(vl), .view_top_o(vt), .fill_o(fill_o));
+    .int_start(int_start), .sw_act(sw_act), .flush_wait(flush_wait), .wp_q(wp_q), .sweep_o(sweep_o), .p_idx_o(p_idx), .view_left_o(vl), .view_top_o(vt), .view_scale_o(vs), .view_wr(view_wr), .fill_o(fill_o));
   assign busy = e_busy | dma_bsy;
   // FILL comes first: a sweep cannot start while it runs, so marked cells would otherwise hold the CPU to its end
   always @(posedge clk) vw_hold <= !rst && !(e_busy && fill_o) && (run || flush_wait || mark_o);
-  scld2_watch u_watch (.clk(clk), .rst(rst), .mode(mode), .mode_wr(mode_wr), .cpu_wr45(c_req & w_hit & c_we), .cpu_wdata(c_wdata), .link_o(link), .hk_we(hk_we), .hk_a(hk_a), .view_left(vl), .view_top(vt),
-    .frame_tick(frame_tick), .demand(c_dem | vw_want), .mark_o(mark_o), .mv_vid(mv_vid), .busy(e_busy), .sweeping(sweep_o), .r_hold(r_hold), .block(w_block | q_req), .meet(c_req & (c_reg == 6'h1C)), .int_start(int_start), .p_idx(p_idx[3:0]), .p_q(wp_q),
+  scld2_watch u_watch (.clk(clk), .rst(rst), .mode(mode), .mode_wr(mode_wr), .cpu_wr45(c_req & w_hit & c_we), .cpu_wdata(c_wdata), .link_o(link), .hk_we(hk_we), .hk_a(hk_a), .view_left(vl), .view_top(vt), .view_scale(vs), .view_wr(view_wr),
+    .frame_tick(frame_tick), .demand(c_dem | vw_want), .mark_o(mark_o), .mv_vid(mv_vid), .busy(e_busy), .sweeping(sweep_o), .r_hold(r_hold), .block(w_block | q_req), .int_start(int_start), .p_idx(p_idx[3:0]), .p_q(wp_q),
     .v_req(v_req), .v_addr(v_addr), .v_take(v_take), .v_q(v_q), .flush_wait(flush_wait), .sw_act(sw_act), .dma_busy(dma_bsy));
   scld2_cover u_cover (.clk(clk), .mode(mode), .we(wm_we), .wa(wm_a), .wd(wm_d), .c_addr(c_addr), .q_row(c_row), .q_run(c_run), .q_desc(c_desc), .c_q(c_q), .any_cov(any_cov), .run_busy(c_busy), .run_cnt(c_cnt));
   // ---- the other registers and the palette
@@ -75,7 +71,7 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
   wire shown; wire [8:0] xlive, ylive;
   wire m_own, mo_re, mo_we; wire [12:0] mo_addr; wire [17:0] mo_d;
   scld2_motion u_motion (.clk(clk), .rst(rst), .mode_wr(mode_wr), .mode(mode), .cpu_req(c_req & ~e_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata),
-    .cur(set), .drawn(drawn), .busy(e_busy | sw_act), .run(run), .r_hold(r_hold), .cpu_hit(m_hit), .cpu_ack(m_ack_c), .cpu_wait(m_wait_c), .cpu_rdata(m_rdata_c), .latch_tick(latch_tick),
+    .cur(set), .drawn(drawn), .busy(e_busy | sw_act), .run(run), .r_hold(r_hold), .sw_act(sw_act), .cpu_hit(m_hit), .cpu_ack(m_ack_c), .cpu_wait(m_wait_c), .cpu_rdata(m_rdata_c), .latch_tick(latch_tick),
     .m_own(m_own), .m_addr(mo_addr), .m_re(mo_re), .m_we(mo_we), .m_d(mo_d), .r_q(r_q), .shown(shown), .xlive(xlive), .ylive(ylive), .flip_pending(flip_pend), .sp_latch(sp_latch), .sp_on(sp_on), .sp_go(sp_go));
   // ---- the sprites (R2)
   scld2_spr u_spr (.clk(clk), .rst(rst), .mode(mode), .mode_wr(mode_wr), .cpu_req(c_req & ~e_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata), .cpu_hit(s_hit), .cpu_ack(s_ack), .cpu_wait(s_wait), .cpu_rdata(s_rdata),
@@ -84,7 +80,7 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
     .sp_t(sp_t), .sp_b(sp_b), .sp_line(sp_line), .sp_rt(sp_rt), .clk_sd(clk_sd), .sp_rwe(sp_rwe), .sp_wa(sp_wa), .sp_rd(sd_rd), .act(sp_act), .unfin(sp_unfin));
   // ---- the records: port A is the engine's, or scld2_motion's while the engine is stopped ($5C); port B is the display's
   wire disp_act; wire rec_busy; wire [12:0] rec_a; wire [17:0] rec_q;
-  scld2_rec u_rec (.clk(clk), .rst(rst), .mode_wr(mode_wr), .r_addr(m_own ? mo_addr : r_addr), .r_re(m_own ? mo_re : r_re), .r_we(m_own ? mo_we : r_we), .r_d(m_own ? mo_d : r_d), .r_q(r_q),
+  scld2_rec u_rec (.clk(clk), .rst(rst), .mode_wr(mode_wr), .view_clr(view_wr), .drawn(drawn), .r_addr(m_own ? mo_addr : r_addr), .r_re(m_own ? mo_re : r_re), .r_we(m_own ? mo_we : r_we), .r_d(m_own ? mo_d : r_d), .r_q(r_q),
     .b_addr(rec_a), .b_q(rec_q), .r_hold(r_hold), .busy_o(rec_busy));
   // ---- the display
   scld2_disp u_disp (.clk(clk), .rst(rst), .mode(mode), .s_valid(s_valid), .s_line(s_line), .s_col(s_col), .s_c(s_c), .shown(shown), .xoff(xlive), .yoff(ylive), .flash(flash), .rec_a(rec_a), .rec_q(rec_q),

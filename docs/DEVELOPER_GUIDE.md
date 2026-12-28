@@ -287,7 +287,7 @@ Demo: `chips.tap`.
 
 Everything here is the SCLD 2, a second video chip with its own 512K of video memory. The ROM sets that can use it are CLASSIC + * COMMANDS and LeapNext. The stock picture and its modes (port `$FF`: second screen, hi-colour, 512 wide) work as on a 2068 in every set.
 
-**Important on the board:** in modes 1 and 2 the chip copies the stock screen, so BASIC's `PRINT`, `PLOT`, `DRAW` and `LIST` show. **In modes 3-6 it does not:** they do not show, and after `*mode 3` you cannot see what you type. The lab can differ here (it has a video ROM that shows them). In Classic+*, end a test program in modes 3-6 with `PAUSE 0: *mode 0`. LeapNext draws its own text through the chip and is not affected.
+**Important on the board:** the chip copies the stock screen into the picture, so BASIC's `PRINT`, `PLOT`, `DRAW` and `LIST` show. In modes 3-6 the stock 32-column text and 256 x 176 drawing are stretched over the whole picture (`PLOT` past 255, 175 gives report B); the lab differs there (it has a video ROM with 64 columns). **The published download does this in modes 1 and 2 only:** with it, after `*mode 3` you cannot see what you type, so in Classic+* end a test program in modes 3-6 with `PAUSE 0: *mode 0`. The build with modes 3-6 has not been tried on a board. LeapNext draws its own text through the chip and is not affected.
 
 ### 5.1 Modes and pictures
 
@@ -820,7 +820,7 @@ These were not run for this guide.
 ## 9. Not in this build
 
 - Real network connections (`w:`, `n:`). The download has the machine's side; it has passed on the board only with a pretend helper in a Pico firmware built from source (2026-12-26; `fpga/PICO_BRIDGE.md`). A real network needs a Pico 2 W and is not built.
-- The link from the stock screen to the SCLD 2 in modes 3-6 (section 5).
+- The link from the stock screen to the SCLD 2 in modes 3-6 (section 5; in the source, not in this download) and the video ROM for 64 columns (not built).
 - HOME cartridge pages.
 - A joystick.
 - A matrix or PS/2 keyboard for the new keys. The board has pins for a 2068 key matrix (rows 26,27,16,15,28,25,29,30; columns 73,74,80,85,77), never tried.

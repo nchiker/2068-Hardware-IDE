@@ -4,12 +4,12 @@
 // latch_tick is one clock at line 39, T 0, phase 0. The pixel stream reaches the fetch trigger about 19 clocks later, so the offsets and the shown picture are settled by then.
 // y is reduced modulo 176 (368 in modes 5 and 6) when $6B is written: a negate, 8 shift-and-subtract steps and an add, all on one 16-bit subtractor, 10 clocks; a latch inside them waits.
 // x is taken as written (the display cuts it to the picture's width).
-// $5C is held while the engine runs or the record clear runs (difference SC10), then takes two clocks: a read of the record on the engine's port, then the answer (a write merges its part and puts it back).
+// $5C is held while the engine runs, the record clear runs or a watch sweep runs or is due (difference SC10; F-236), then takes two clocks: a read of the record on the engine's port, then the answer (a write merges its part and puts it back).
 // FPGA: about 110 flops, one 16-bit subtractor, a record counter; the record RAM's port A is shared with the engine (never both: the engine is stopped while $5C is served).
 module scld2_motion (
   input clk, input rst, input mode_wr, input [2:0] mode,
   input cpu_req, input cpu_we, input [5:0] cpu_reg, input [7:0] cpu_wdata,
-  input cur, input drawn, input busy, input run, input r_hold,
+  input cur, input drawn, input busy, input run, input r_hold, input sw_act,
   output cpu_hit, output cpu_ack, output cpu_wait, output reg [7:0] cpu_rdata,
   input latch_tick,
   output m_own, output [12:0] m_addr, output m_re, output m_we, output reg [17:0] m_d, input [17:0] r_q,
@@ -27,7 +27,11 @@ module scld2_motion (
   reg [3:0] rs; reg [15:0] mag; reg neg; reg [8:0] yred;
 
   // ---- the access
-  wire ready = ~run & ~r_hold;
+`ifdef PLANT_RECWAIT
+  wire ready = ~run & ~r_hold;                              // planted fault (bench only): $5C does not wait for a sweep or a due redraw
+`else
+  wire ready = ~run & ~r_hold & ~sw_act;
+`endif
   wire hold = cpu_req & ((is46 & cpu_we & busy) | (is5c & ~(ready & got)));
   assign cpu_wait = hold;
   assign cpu_ack = cpu_req & cpu_hit & ~hold;
@@ -108,11 +112,7 @@ module scld2_motion (
       end
       // ---- the writes (after the latch: a write in the latch's clock waits for the next frame, as JS latches before it stores)
       // R1-1: an access that stops being served (the engine starts) begins again
-`ifdef PLANT_GOT
-      if (m_own) got <= ~got;                                    // planted fault (bench only): `got` stays, the record read before the engine ran is taken
-`else
       if (!ready) got <= 1'b0; else if (m_own) got <= ~got;
-`endif
       if (cpu_ack && is5c) begin
         if (part == 2'd2) begin part <= 2'd0; recno <= (recno >= last_cell) ? 12'd0 : recno + 12'd1; end else part <= part + 2'd1;
       end

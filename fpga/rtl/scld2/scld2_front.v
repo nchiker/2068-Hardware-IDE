@@ -1,5 +1,6 @@
 // Ours (engine core measurement, fpga/ENGINE_BRIEF.md F-71 and 4.1), MIT. The minimum SCLD 2 register front: $41 mode, $47 drawn, $4A register set, $50/$51 parameter index and data, $52 status and
-// command, $53 window select, $54/$55 window record index and data, $56/$57 answer index and byte, $58/$59 the stock view's left and top. JS semantics (core/scld2.js 1082-1198), the waits of waitFree, a CPU
+// command, $53 window select, $54/$55 window record index and data, $56/$57 answer index and byte, $58/$59 the stock view's left and top, $5A its scale (bit 0 twice as wide, bit 1 twice as tall; a mode write sets 0, 1 or 3).
+// A $58-$5A write waits while the engine runs, the records clear or a watch sweep runs or is due (the lab draws each view in full); a changed value gives view_wr (the watch redraws, the records clear). JS semantics (core/scld2.js 1082-1198), the waits of waitFree, a CPU
 // port with a hold: an access is performed in the clock cpu_req is high and cpu_ack is high; cpu_wait is high while it is held. At the command write (clock c0) the front gives `start`; next clock `go`
 // with the set (romset, the set the command uses, latched at the command write) and window (eng_win) the command uses latched. Parameters (2 sets x 32 bytes) and window records (8 x 16 bytes) are arrays with a synchronous write and asynchronous reads.
 // M4-3 (fpga/ENGINE2_M4_BRIEF.md 3.2, F-122): the answer grows to 16 bytes (byte writes ans_bwe/ans_bidx/ans_bd beside the five-byte ans_we), its length alen (an accepted $80/$81/$82 sets it to 3/11/9 and aindex to 0),
@@ -12,7 +13,8 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
   input bank_in,
   // engine side
   output start, output reg go, output reg [4:0] cmd, output [2:0] mode_o, output drawn_o, output set_o, output reg romset, output reg [2:0] eng_win,
-  output [7:0] view_left, output [7:0] view_top,
+  output [7:0] view_left, output [7:0] view_top, output [1:0] view_scale,
+  output view_wr,          // a $58-$5A write that changes the value is performed (one clock)
   output reg stopq,        // G3: command 0, or a mode write that waits, has come while a program runs (FILL ends at the next cell)
   input [4:0] p_idx, output [7:0] p_q, input [3:0] w_idx, input [3:0] w_widx, output [7:0] w_q, input w_we, input [7:0] w_wd,   // w_widx: the write index
   input ans_clr, input ans_we,
@@ -34,7 +36,7 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
 );
   reg [2:0] mode; reg drawn, regset;
   reg [4:0] pidx0, pidx1; reg [2:0] win0, win1;
-  reg [3:0] rindex; reg [7:0] aindex; reg [4:0] alen; reg refused, full, stpend, run_d; reg [7:0] vl, vt;
+  reg [3:0] rindex; reg [7:0] aindex; reg [4:0] alen; reg refused, full, stpend, run_d; reg [7:0] vl, vt; reg [1:0] vs;
   reg sweeping, rsweep; reg [6:0] sweep;
   reg intern = 1'b0;                                       // F-231: the running command is the watch's
   wire ebusy = busy | sw_act;
@@ -47,12 +49,12 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
   wire [4:0] pidx = cur ? pidx1 : pidx0;
   wire [2:0] win = cur ? win1 : win0;
   always @(posedge clk) if (rst | go) stopq <= 1'b0; else if (run & cpu_req & cpu_we & ((cpu_reg == 6'h01) | ((cpu_reg == 6'h12) & (cpu_wdata == 8'd0)))) stopq <= 1'b1;
-  assign mode_o = mode; assign drawn_o = drawn; assign view_left = vl; assign view_top = vt;
+  assign mode_o = mode; assign drawn_o = drawn; assign view_left = vl; assign view_top = vt; assign view_scale = vs;
 
   // ---- the access in flight ----
   wire we = cpu_we, rd = ~cpu_we;
   wire is41 = cpu_reg == 6'h01, is47 = cpu_reg == 6'h07, is4a = cpu_reg == 6'h0A, is50 = cpu_reg == 6'h10, is51 = cpu_reg == 6'h11, is52 = cpu_reg == 6'h12, is53 = cpu_reg == 6'h13,
-       is54 = cpu_reg == 6'h14, is55 = cpu_reg == 6'h15, is56 = cpu_reg == 6'h16, is57 = cpu_reg == 6'h17, is58 = cpu_reg == 6'h18, is59 = cpu_reg == 6'h19;
+       is54 = cpu_reg == 6'h14, is55 = cpu_reg == 6'h15, is56 = cpu_reg == 6'h16, is57 = cpu_reg == 6'h17, is58 = cpu_reg == 6'h18, is59 = cpu_reg == 6'h19, is5a = cpu_reg == 6'h1A;
   wire wait_busy = (we & (is50 | is51 | is53 | is55 | is47 | (is52 & (cpu_wdata != 8'd0)))) | (rd & (is55 | is57));
   wire wait_flush = flush_wait & we & (is47 | (is52 & (cpu_wdata != 8'd0) & (mode != 3'd0)));
   wire wait_sweep = (sweeping | r_hold) & (is55 | (we & is52 & (cpu_wdata != 8'd0)));
@@ -67,13 +69,18 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
 `endif
   assign q_req = cpu_req & (q83 | q84) & ~q_wait & ~wait_sweep;
   wire wait_q = (q83 | q84) & ~q_done;
+`ifdef PLANT_VIEWNOWAIT
+  wire wait_view = 1'b0;                                    // planted fault (bench only): a view write does not wait for the redraw of the view before
+`else
+  wire wait_view = we & (is58 | is59 | is5a) & (run | r_hold | sw_act);
+`endif
 `ifdef PLANT_NOWAIT
-  wire hold = cpu_req & (((wait_busy & ~(we & is51)) & ebusy) | wait_flush | wait_sweep | (wait_run & run) | wait_st | wait_q);
+  wire hold = cpu_req & (((wait_busy & ~(we & is51)) & ebusy) | wait_flush | wait_sweep | (wait_run & run) | wait_st | wait_q | wait_view);
 `else
 `ifdef PLANT_HITBUSY
-  wire hold = cpu_req & ((wait_busy & ebusy & ~q84) | wait_flush | wait_sweep | (wait_run & run) | wait_st | wait_q);
+  wire hold = cpu_req & ((wait_busy & ebusy & ~q84) | wait_flush | wait_sweep | (wait_run & run) | wait_st | wait_q | wait_view);
 `else
-  wire hold = cpu_req & ((wait_busy & ebusy) | wait_flush | wait_sweep | (wait_run & run) | wait_st | wait_q);
+  wire hold = cpu_req & ((wait_busy & ebusy) | wait_flush | wait_sweep | (wait_run & run) | wait_st | wait_q | wait_view);
 `endif
 `endif
   assign cpu_wait = hold;
@@ -105,6 +112,7 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
       6'h17: cpu_rdata = ansbyte;
       6'h18: cpu_rdata = vl;
       6'h19: cpu_rdata = vt;
+      6'h1A: cpu_rdata = {6'd0, vs};
       default: cpu_rdata = 8'd0;
     endcase
   end
@@ -120,7 +128,8 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
   wire mode_write = ack & we & is41;
   assign clr_pace = (cmd_write & (cpu_wdata == 8'd0)) | mode_write;
   assign mode_wr = mode_write;
-  assign cpu_hit = is41 | is47 | is4a | (cpu_reg >= 6'h10 && cpu_reg <= 6'h19);
+  assign view_wr = ack & we & ((is58 & (cpu_wdata != vl)) | (is59 & (cpu_wdata != vt)) | (is5a & (cpu_wdata[1:0] != vs)));
+  assign cpu_hit = is41 | is47 | is4a | (cpu_reg >= 6'h10 && cpu_reg <= 6'h1A);
 
   // ---- the window sweep after a mode write (the new mode's shape: windows 0 and 1 full, the others closed, ink 0, paper 7) ----
   wire [2:0] newmode = (cpu_wdata >= 8'd1 && cpu_wdata <= 8'd6) ? cpu_wdata[2:0] : 3'd0;
@@ -166,7 +175,7 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
     go <= 1'b0;
     if (rst) begin
       mode <= 3'd0; drawn <= 1'b0; regset <= 1'b0; pidx0 <= 5'd0; pidx1 <= 5'd0; win0 <= 3'd0; win1 <= 3'd0; rindex <= 4'd0; aindex <= 8'd0; alen <= 5'd0; refused <= 1'b0; full <= 1'b0; stpend <= 1'b0; run_d <= 1'b0;
-      vl <= 8'd0; vt <= 8'd0; sweeping <= 1'b1; rsweep <= 1'b1; sweep <= 7'd0; sw_cols <= 7'd32; sw_rows <= 7'd24; eng_win <= 3'd0; romset <= 1'b0; cmd <= 5'd0; intern <= 1'b0;
+      vl <= 8'd0; vt <= 8'd0; vs <= 2'd0; sweeping <= 1'b1; rsweep <= 1'b1; sweep <= 7'd0; sw_cols <= 7'd32; sw_rows <= 7'd24; eng_win <= 3'd0; romset <= 1'b0; cmd <= 5'd0; intern <= 1'b0;
     end else begin
       if (sweeping) begin sweep <= sweep + 7'd1; if (sweep == 7'd127) begin sweeping <= 1'b0; rsweep <= 1'b0; end end
       if (ans_clr) aindex <= 8'd0;
@@ -183,7 +192,7 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
       if (ack) begin
         if (we) begin
           if (is41) begin
-            mode <= newmode; drawn <= 1'b0; vl <= 8'd0; vt <= 8'd0; sweeping <= 1'b1; sweep <= 7'd0;
+            mode <= newmode; drawn <= 1'b0; vl <= 8'd0; vt <= 8'd0; vs <= (newmode >= 3'd5) ? 2'd3 : (newmode >= 3'd3) ? 2'd1 : 2'd0; sweeping <= 1'b1; sweep <= 7'd0;
             sw_cols <= (newmode >= 3'd3) ? 7'd64 : 7'd32; sw_rows <= (newmode >= 3'd5) ? 7'd48 : 7'd24;
           end
           if (is47) drawn <= cpu_wdata[0];
@@ -196,6 +205,7 @@ module scld2_front #(parameter [31:0] VALID = 32'h000001B6) (
           if (is56) aindex <= cpu_wdata;
           if (is58) vl <= cpu_wdata;
           if (is59) vt <= cpu_wdata;
+          if (is5a) vs <= cpu_wdata[1:0];
           if (is52) begin
 `ifndef PLANT_FULL
             full <= 1'b0;

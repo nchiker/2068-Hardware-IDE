@@ -26,7 +26,7 @@ node tools/fpga-send.mjs out/owner-check/SPEED.TXT --to ROMS/LEAPNEXT
 
 (`--to FILES` is needed: without it a `.TAP` goes to `TAPES`.)
 
-## Program 1: Classic + * commands (12 checks)
+## Program 1: Classic + * commands (13 checks)
 
 In the menu press the number of **Classic + * commands** (Shift stops the 30-second countdown first). Type, then ENTER:
 
@@ -34,7 +34,14 @@ In the menu press the number of **Classic + * commands** (Shift stops the 30-sec
 
 It starts by itself. Checks: speed, mode 1 drawing, mode 2 drawing, sprites, overlap (HIT), video DMA, lost writes (SC3),
 RAM disk `m:`, `m:` after `NEW` (it asks you to type `NEW` and `LOAD "c:check"` again), two card files at once, card out
-and in, new keys (USB keyboard).
+and in, new keys (USB keyboard), modes 3 to 6.
+
+Check 13, modes 3 to 6, needs a bitstream with F-236 (not yet in flash or in the public download). For each of modes 3, 4, 5
+and 6 it draws the mode 1 picture with stock `PRINT`, `PLOT`, `DRAW` and `CIRCLE` (the picture memory's three probe dots
+are checked by the program), scrolls a listing, then `CLS` and a `FLASH BRIGHT` line; in mode 6 it shows a small view, moves
+it and grows it back; then `*mode 0`. At the monitor: the text and drawing fill the picture, right colours, no missing
+halves or stripes, `FLASH` flashes. Rehearsed in the lab with the video ROM off (as on the board): 0 dots wrong, PASS. The
+check passed only in the lab; the card has not been written with this program.
 
 ## Program 2: LeapNext (10 checks)
 

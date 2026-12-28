@@ -1,4 +1,4 @@
-10 CLEAR 52999: LET n=12: LET r=65000: LET cd=53248
+10 CLEAR 52999: LET n=13: LET r=65000: LET cd=53248
 20 IF PEEK cd<>253 OR PEEK (cd+1)<>229 THEN LOAD ""CODE
 30 *tape
 40 BORDER 1: PAPER 7: INK 0: CLS : *keys 0: *speed
@@ -6,7 +6,7 @@
 60 IF PEEK 65022=1 THEN LET i=9: LET v=2: LET m$="": ON ERR GO TO 9500: GO SUB 7100: GO TO 210
 70 PRINT "Results from before are here."'"Keep them? y/n": GO SUB 9100: IF k$="y" THEN GO TO 900
 80 FOR j=0 TO 31: POKE r+j,0: NEXT j: POKE 65020,84: POKE 65021,67
-90 CLS : PRINT "BOARD CHECK"''"12 checks, one at a time."''"At each one:"'" ENTER  run it"'" s      skip it"'" q      results so far"''"Press a key.": GO SUB 9100: LET i=1
+90 CLS : PRINT "BOARD CHECK"''"13 checks, one at a time."''"At each one:"'" ENTER  run it"'" s      skip it"'" q      results so far"''"Press a key.": GO SUB 9100: LET i=1
 200 REM ---- one check: tell, run, record ----
 205 CLS : PRINT "CHECK ";i;" OF ";n: PRINT : GO SUB 1000+i*100: PRINT ''"ENTER=run  s=skip  q=results"
 206 GO SUB 9100: IF k$="s" THEN POKE r+i,3: GO TO 230
@@ -43,6 +43,7 @@
 2000 PRINT "TWO FILES ON THE CARD"''"Writes two card files at once,"'"then reads both back.": RETURN
 2100 PRINT "CARD OUT AND IN AGAIN"''"You will pull the SD card out"'"while the machine is on, then"'"push it back.": RETURN
 2200 PRINT "NEW KEYS (USB keyboard)"''"Hold each key asked for, then"'"let go. SPACE skips a key that"'"does nothing.": RETURN
+2300 PRINT "MODES 3 TO 6: PRINT, PLOT"''"LOOK FOR: in each mode the text"'"and drawing stretched over the"'"whole picture, right colours, no"'"missing halves or stripes. FLASH"'"flashes. In mode 6 a small copy"'"appears, moves, grows back.": RETURN
 3000 REM ---- 1 speed ----
 3010 OUT 39,9: LET c=IN 47: *speed
 3020 IF c=3 THEN LET v=1: LET m$="Top speed is 8 times."
@@ -168,6 +169,27 @@
 8620 *keys 0: IF bad=0 AND sk=0 THEN LET v=1
 8630 LET m$="Wrong "+STR$ bad+", skipped "+STR$ sk+" of 28": PAUSE 100: RETURN
 8700 DATA "left arrow","right arrow","up arrow","down arrow","F1","F2","F3","F4","F5","Tab (EDIT)","Backspace","Caps Lock","Page Up","Page Down","Windows key","left Alt","right Alt","right Ctrl","minus -","equals =","left bracket [","right bracket ]","backslash","semicolon ;","quote","comma ,","full stop .","slash /"
+8800 LET ln=175-py: LET nl=1: IF md>4 THEN LET ln=2*ln: LET nl=2
+8810 LET w=256: LET o=px: LET c2=1: LET e=17*want: IF md=4 OR md=6 THEN LET w=512: LET o=2*px: LET c2=2: LET e=want
+8820 FOR z=0 TO nl-1: LET l=ln+z: LET pl=8192/w: LET at=(l-pl*INT (l/pl))*w
+8830 *dma 256+INT (l/pl),at+o,255,61000,c2
+8840 FOR h=61000 TO 60999+c2: IF PEEK h<>e THEN LET bad=bad+1
+8850 NEXT h: NEXT z: RETURN
+9000 REM ---- 13 modes 3 to 6 ----
+9005 LET bad=0: FOR d=3 TO 6: LET md=d: *mode md: GO SUB 9610
+9010 LET px=20: LET py=120: LET want=2: GO SUB 8800
+9015 LET px=120: LET py=100: LET want=4: GO SUB 8800
+9020 LET px=20: LET py=30: LET want=1: GO SUB 8800
+9025 PRINT AT 4,0;"Picture memory: ";bad;" wrong": PAUSE 150
+9030 POKE 23692,255: FOR j=1 TO 30: PRINT "scrolling line ";j: NEXT j: POKE 23692,255: LIST 9600: PAUSE 100
+9035 CLS : PRINT AT 0,0; FLASH 1; BRIGHT 1;"FLASH BRIGHT": PRINT AT 2,0;"after CLS": PAUSE 150
+9040 NEXT d
+9045 *mode 6: PRINT AT 0,0;"small view, then moved": OUT 39,90: OUT 47,0: PAUSE 100: OUT 39,88: OUT 47,16: OUT 39,89: OUT 47,12: PAUSE 150: OUT 39,90: OUT 47,3: PAUSE 100
+9050 *mode 0: PRINT AT 0,0;"MODE 0: the stock screen"
+9055 PRINT AT 20,0;"All looked right? y/n r=again": GO SUB 9200
+9060 IF k$="r" THEN GO TO 9005
+9065 IF bad=0 AND k$="y" THEN LET v=1
+9070 LET m$="Dots wrong: "+STR$ bad+". You said "+k$+".": RETURN
 9100 REM ---- wait for one key ----
 9110 IF INKEY$<>"" THEN GO TO 9110
 9120 LET k$=INKEY$: IF k$="" THEN GO TO 9120
@@ -175,7 +197,7 @@
 9200 GO SUB 9100: IF k$<>"y" AND k$<>"n" AND k$<>"r" THEN GO TO 9200
 9210 RETURN
 9300 RESTORE 9350: FOR j=1 TO i: READ t$: NEXT j: PRINT t$;: RETURN
-9350 DATA "speed","mode 1 drawing","mode 2 drawing","sprites look","sprite overlap","video DMA","lost writes SC3","RAM disk m:","m: after NEW","two card files","card out and in","new keys"
+9350 DATA "speed","mode 1 drawing","mode 2 drawing","sprites look","sprite overlap","video DMA","lost writes SC3","RAM disk m:","m: after NEW","two card files","card out and in","new keys","modes 3 to 6"
 9400 IF v=1 THEN INK 4: PRINT "PASS";
 9410 IF v=2 THEN INK 2: PRINT "FAIL";
 9420 IF v=3 THEN PRINT "SKIP";
@@ -192,6 +214,7 @@
 9640 INK 6: CIRCLE 128,60,30
 9650 INK 1: PRINT AT 18,2;CHR$ 143;CHR$ 143: INK 3: PRINT AT 18,6;CHR$ 143;CHR$ 143: INK 2: PRINT AT 18,10;CHR$ 143;CHR$ 143
 9660 INK 0: PAUSE 10
+9662 IF md>2 THEN RETURN
 9665 LET bad=0
 9670 LET px=20: LET py=120: LET want=2: GO SUB 9900
 9675 LET px=120: LET py=100: LET want=4: GO SUB 9900
