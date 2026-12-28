@@ -39,7 +39,7 @@ const stop = (m) => { chord(m, BREAK); run(m, 30); return text(m); };
   enter(m, '{INK} 2: *box 0,0,16,16: *shape 1,0,0: {INK} 0: {CLS}');
   enter(m, '10 {DIM} s(16,4): {FOR} i=1 {TO} 16: {LET} s(i,1)=i*14: {LET} s(i,2)=i*9: {LET} s(i,3)=3: {LET} s(i,4)=i-8: *sprite i-1,0,0,1: {NEXT} i');
   enter(m, '20 *sprites s(): {GO TO} 20');
-  go(m, 600);
+  go(m, 650);          // at some moments every x step happens to point the same way (all 3 at first): this is not one
   const v = m.added.video, rows = rowsOf(m, 's');
   check('sixteen bouncing: all shown, all inside the edges, steps turned both ways', v.sprites.on && v.sprites.list.length === 16
     && rows.every((r) => r[0] >= 0 && r[0] <= 240 && r[1] >= 0 && r[1] <= 160) && rows.some((r) => r[2] < 0) && rows.some((r) => r[2] > 0), JSON.stringify(rows.slice(0, 4)));
@@ -125,6 +125,43 @@ const stop = (m) => { chord(m, BREAK); run(m, 30); return text(m); };
   check('the 64 live records always agree: all the sprites change in the same frame', torn === 0 && seen.size > 5, `${torn} torn, ${seen.size} places`);
   stop(m);
 }
+// ---- a change is not dropped by the next statement ---------------------------------------------------------------------
+// Go is off while the records are written. A PAUSE 1 loop starts each pass before line 39, where the chip takes a change,
+// so a pass that ran past line 39 dropped the one before, every time: the sprites stood still while the array moved.
+for (const [speed, rows] of [[4, 8], [4, 16], [8, 64]]) {
+  const m = lab(2, { speed }, false);
+  enter(m, `10 {DIM} s(${rows},4): {FOR} i=1 {TO} ${rows}: {LET} s(i,3)=1: *sprite i-1,0,0,1: {NEXT} i`);
+  enter(m, '20 *sprites s(): {PAUSE} 1: {GO TO} 20');
+  go(m, 300);
+  const seen = new Set();
+  for (let f = 0; f < 60; f++) { run(m, 1); seen.add(sprite(m, 0, true).x); }
+  check(`${speed}x, ${rows} rows, *sprites s(): PAUSE 1 in a loop: what is shown moves every frame`, seen.size > 50, `${seen.size} places in 60 frames`);
+  stop(m);
+}
+// Two tables in one pass still change in the same frame.
+{
+  const m = lab(2, { speed: 4 }, false);
+  enter(m, '10 {DIM} a(8,4): {DIM} b(8,4): {FOR} i=1 {TO} 8: {LET} a(i,3)=1: {LET} b(i,3)=1: *sprite i-1,0,0,1: *sprite i+7,0,0,1: {NEXT} i');
+  enter(m, '20 *sprites a(): *sprites b(),8: {PAUSE} 1: {GO TO} 20');
+  go(m, 300);
+  const seen = new Set();
+  let apart = 0;
+  for (let f = 0; f < 60; f++) {
+    run(m, 1);
+    if (sprite(m, 0, true).x !== sprite(m, 15, true).x) apart++;
+    seen.add(sprite(m, 0, true).x);
+  }
+  check('two tables in a PAUSE 1 loop: both move every frame, together', apart === 0 && seen.size > 50, `${apart} frames apart, ${seen.size} places`);
+  stop(m);
+}
+// "With flip" the change waits for *flip, so *sprites does not wait for it.
+{
+  const m = lab(2);
+  enter(m, '{DIM} s(1,4): {LET} s(1,3)=1: *sprite 0,0,0,1: *flip');
+  const r = enter(m, '*sprites s(): *sprites s(): *sprites s()');
+  check('after *flip, *sprites with no flip between does not stop', OK.test(r) && rowsOf(m, 's')[0][0] === 3, r);
+}
+
 // ---- bounce: the four edges, exactly on an edge, starting outside, a change of 0 --------------------------------------
 // Rows are x, y, dx, dy before, and after one *sprites. The edges are W-16 and L-16.
 const set = (m, name, rows) => {
