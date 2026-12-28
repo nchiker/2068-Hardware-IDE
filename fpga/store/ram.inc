@@ -1,14 +1,19 @@
 ; Ours (storage: m:), MIT. The RAM disk m: (fpga/RAMDISK_HIT_DESIGN.md part 1; LeapNext RAMDISK). A small flat store of its own in SDRAM bank 0, seen 8K at a time at $E000-$FFFF
 ; through OUT (P_WINDOW),page. The hardware turns the window off at the start of every visit, so it is set again after every YIELD. Kept over NEW and reset, lost at power-off.
 ;   page 126   the block chain, 2 bytes a block: 0 free, $FFFF the last of a file, n+1: block n follows
-;   page 127   256 entries of 32 bytes. Entry 0: "RMD1", size in KB (2), the complement of the sum of those 6 bytes (2). Entries 1-255: 1 used, the name (11), size (4), first block+1 (2)
+;   page 127   256 entries of 32 bytes. Entry 0: "RMD1", size in KB (2), the complement of the sum of those 6 bytes (2). Entries 1-255: 1 used, the name (11), size (4), first block+1 (2),
+;              then what a re-save is putting there: size (4), first block+1 (2), and at 24 E_PENDING while those 6 bytes are being copied over the entry's own
 ;   128-255    the data, 4,096 blocks of 256 bytes: one handle buffer is one block
+; A used entry is never changed in place: its new size and first block go beside it, one byte (E_PENDING) makes them count, and the copy is done again at the next
+; start if a reset cut it. So a reset at any byte leaves the old file or the new one.
 ; A handle on m: has H_VOL 1; H_FIRST, H_KEPT and H_CL then hold block+1 (0: none). The order of writes is data, chain, directory entry; a new or overwritten file takes the old one's place at FLUSH or CLOSE.
 RP_CHAIN  equ 126
 RP_DIR    equ 127
 RP_DATA   equ 128
 RM_MAXKB  equ 1024
 RWINDOW   equ $E000
+E_FLAG    equ 24            ; in a directory entry: E_PENDING while the 6 bytes at 18 are to go over those at 12 (0 in entries an older program wrote)
+E_PENDING equ $A5
 H_VOL     equ 43            ; in a handle's record: 0 c:, 1 m:
 RVARS     equ WORK + $1200
 RAMKB     equ RVARS + 0     ; 2: size of m: in KB; 0: there is none
@@ -195,6 +200,15 @@ RGC:    ld hl,RSEEN
         ld a,(hl)
         dec a
         jr nz,.nx
+        push hl
+        ld de,E_FLAG
+        add hl,de
+        ld a,(hl)
+        pop hl
+        cp E_PENDING        ; a reset while a re-save was being copied in
+        push hl
+        call z,RAPPLY
+        pop hl
         ld de,12
         add hl,de
         ld a,(hl)           ; the size (under 1,048,577: its top byte is 0)
@@ -254,7 +268,7 @@ RGC:    ld hl,RSEEN
         call z,YIELD
         ld hl,RCNT
         inc (hl)
-        jr nz,.f
+        jp nz,.f
         call YIELD
         ld hl,0
         ld (RFREE),hl
@@ -307,6 +321,20 @@ RCUT:   ld hl,(RNEED)
         ld (hl),a
         inc hl
         ld (hl),a
+        ret
+
+; HL = an entry with E_PENDING set: the 6 bytes at 18 (size, first block) go over those at 12, then the mark is cleared. May be done any number of times. Keeps nothing.
+RAPPLY: ld d,h
+        ld e,l
+        ld bc,18
+        add hl,bc
+        ex de,hl
+        ld bc,12
+        add hl,bc
+        ex de,hl            ; HL = entry + 18, DE = entry + 12
+        ld bc,6
+        ldir
+        ld (hl),0           ; HL = entry + E_FLAG
         ret
 
 ; DE = a block -> HL = its byte in RSEEN, A = its bit. Keeps BC, DE.
@@ -687,7 +715,15 @@ RSAVE:  ld (JOB_SP),sp
         call IXF
         ld bc,11
         ldir
-        ld a,H_SIZE
+        pop hl
+        push hl
+        ld a,(hl)
+        or a
+        jr z,.fill          ; a new entry: straight into its place
+        ld hl,6             ; an old one: beside it, at 18
+        add hl,de
+        ex de,hl
+.fill:  ld a,H_SIZE
         call IXF
         ld bc,4
         ldir
@@ -696,8 +732,15 @@ RSAVE:  ld (JOB_SP),sp
         ldi
         ldi
         pop hl
-        ld (hl),1           ; used: last, so a new entry is whole when it appears
-        ld a,(ix+H_CL)
+        ld a,(hl)
+        or a
+        jr z,.fresh
+        ld a,E_PENDING      ; this one byte makes the new size and first block count (DE = entry + E_FLAG)
+        ld (de),a
+        call RAPPLY
+        jr .done
+.fresh: ld (hl),1           ; used: last, so a new entry is whole when it appears
+.done:  ld a,(ix+H_CL)
         ld (ix+H_KEPT),a
         ld a,(ix+H_CL+1)
         ld (ix+H_KEPT+1),a

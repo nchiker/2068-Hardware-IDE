@@ -286,6 +286,61 @@ for (const n of [0, 100, 256]) {
   check('255 like names: no visit over 4 ms', d.bench.maxVisitT <= 112896, d.bench.maxVisitT + ' T');
   longest = Math.max(longest, d.bench.maxVisitT);
 }
+// ---- a re-save cut by a reset at every write of m: (chain, directory, data): the file is the old one or the new one, never a mixture, and nothing else moves
+{ const FROM = 126 * 0x2000, DATA = 128 * 0x2000, KB = 128, blocks = (len) => Math.ceil(len / 256) * 256;
+  // every state the memory of m: passes through while f() runs on d: one copy after each instruction that changed it
+  const states = (d, f) => {
+    const m = d.bench.bank0, cpu = d.bench.cpu, step = cpu.step, view = Buffer.from(m.buffer, m.byteOffset + FROM, DATA + KB * 1024 - FROM), out = [Buffer.from(view)];
+    cpu.step = () => { step(); if (!view.equals(out[out.length - 1])) out.push(Buffer.from(view)); };
+    f(); cpu.step = step;
+    return out;
+  };
+  const restart = (state) => {
+    const m = new Uint8Array(0x200000); m.set(state, FROM);
+    const s = createStoreBench({ prog, bank0: m });
+    const d = driver((r) => s.io.read(r), (r, v) => { s.io.write(r, v); }, () => { longest = Math.max(longest, s.maxVisitT); });
+    d.bench = s;
+    return d;
+  };
+  const other = bytes(600, 77);
+  // what a new start finds in state: '' when it is the old file or the new one, whole
+  const look = (d, was, now) => {
+    d.r(0);
+    const a = d.load('A').data, b2 = d.load('B').data, got = JSON.stringify(a), which = got === JSON.stringify(was) ? was : got === JSON.stringify(now) ? now : null;
+    if (!which) return 'A is ' + a.length + ' bytes, neither the old ' + was.length + ' nor the new ' + now.length;
+    if (JSON.stringify(b2) !== JSON.stringify(other)) return 'B changed';
+    const free = d.free(), want = KB * 1024 - blocks(which.length) - blocks(other.length);
+    return free === want ? '' : 'free ' + free + ', not ' + want;
+  };
+  // old: the bytes A holds; save(d): the re-save; now: the bytes it leaves; high: the old file starts past block 255 and the new one does not, so both bytes of the first block differ
+  for (const [what, old, now, save, high] of [
+    ['300 bytes over 700', bytes(700, 1), bytes(300, 2), (d) => d.save('A', bytes(300, 2))],
+    ['700 bytes over 300', bytes(300, 1), bytes(700, 2), (d) => d.save('A', bytes(700, 2))],
+    ['nothing over 300', bytes(300, 1), [], (d) => d.save('A', [])],
+    ['a first block with both bytes new', bytes(600, 1), bytes(513, 2), (d) => d.save('A', bytes(513, 2)), true],
+    ['1 byte appended to 511', bytes(511, 1), [...bytes(511, 1), 9], (d) => d.save('A', [9], 0, 3)],
+    ['300 appended to 700', bytes(700, 1), [...bytes(700, 1), ...bytes(300, 2)], (d) => d.save('A', bytes(300, 2), 0, 3)],
+  ]) {
+    let d = board(); d.format(KB);
+    if (high) d.save('FILL', bytes(255 * 256, 3));
+    d.save('A', old); d.save('B', other);
+    if (high) { d.named(6, 'FILL'); d = board({ bank0: d.bench.bank0 }); d.r(0); }   // (a new start: the search for a free block begins at block 0 again)
+    const all = states(d, () => same(what + ': saved', save(d), 0));
+    same(what + ': the new file', d.load('A').data, now);
+    let bad = 0, first = '';
+    const note = (at, why) => { if (why && !bad++) first = at + ': ' + why; };
+    let last = null;
+    all.forEach((state, i) => {
+      // a second reset at every write of the start that follows, where that start writes the directory
+      const r = restart(state), again = states(r, () => r.r(0));
+      note('cut ' + i, look(r, old, now));
+      const DIR = 127 * 0x2000 - FROM, dirs = (s) => s.subarray(DIR, DIR + 0x2000);
+      if (!dirs(state).equals(dirs(again[again.length - 1]))) again.forEach((s, k) => note('cut ' + i + ', then ' + k, look(restart(s), old, now)));
+      last = state;
+    });
+    check(what + ': every one of ' + all.length + ' cuts leaves the old file or the new one', !bad && last !== null, bad + ' wrong, ' + first);
+  }
+}
 check('nothing written below page 126 of bank 0 (the 2068\'s RAM)', [...banks].every((m) => m.subarray(0, LOW).every((v, i) => v === pattern(i))));
 { const odd = [...new Set(boards.flatMap((s) => [...s.pages]))].filter((p) => p !== 0 && p < 126);   // (1-7 are stopped by the hardware, which the bench does not show in bank0)
   same('the window is never asked for a page below 126', odd, []); }
