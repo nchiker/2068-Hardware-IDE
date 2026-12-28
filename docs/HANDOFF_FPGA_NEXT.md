@@ -4,7 +4,7 @@ Read `CLAUDE.md` ("Settled for the FPGA": do not reopen), `docs/STATUS.md` and `
 The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 
 ## Where it stands
-- **Flash holds `out/board-session/sc3-release.fs`** (`f58f0e8f…`, written and verified 2026-12-27); restore image `screenwatch-release.fs`. The owner's checks on this release build passed (below).
+- **Flash holds `out/board-session/watch2-release.fs`** (`c975f951…`, written and verified 2026-12-28): screen watch in modes 3-6 (F-236) and the chip trims (F-235); restore image `sc3-release.fs`. Passed on the debug build of the same source; nothing run on the release build itself. **Owner to look:** `LOAD "c:check"` check 13 at the monitor (colours, no stripes, `FLASH`, the small view in mode 6), and load a tape from the T menu. The public download does not have these.
 - **Done (passed on a debug build, in flash):** 1. RAM disk `m:`. 2. Sprite overlap `$84`. 3. The screen watch (stock `PRINT` and `PLOT` in modes 1 and 2), part 1 of item 3. SC3, the lost video write (F-234). Details: top of `docs/STATUS.md`.
 - **The public download has these** (published 2026-12-28): `sc3-release.fs`, and a card zip from `0a039f2` with LeapNext `6391bcb1effc`. Not tried on the board: the sprite-loop fix, the check programs with that LeapNext, the zip as a whole.
 
@@ -17,7 +17,7 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 - Power-up from flash: the menu appears.
 
 ## Left
-- Item 3, part 2: the video ROM for modes 3-6 (`fpga/SCREEN_LINK_BRIEF.md`; the screen watch does not follow a later change of `$58/$59`).
+- Item 3: the screen watch covers modes 3-6 (F-236, characters stretched). The 64-column video ROM is not built (`fpga/SCREEN_LINK_BRIEF.md`, parts 3-5).
 - Item 4, network: E1-E3 done; E4 and E5 need a Pico 2 W, which the owner does not have yet. Open questions: `fpga/NET_WIRE.md` section 5. Pins 52 and 53 are also the monitor's DDC lines; they worked with the owner's monitor. Wiring: `fpga/PICO_BRIDGE.md`.
 - LeapNext: all `docs/LEAPNEXT_CHANGES.md` rows are sent (2026-12-27).
 - Tests: every stale unit was run by name on 2026-12-27 (289 passed, none failed or skipped). The by-name-only units (`only` in `tests/run.mjs`) were not run.
