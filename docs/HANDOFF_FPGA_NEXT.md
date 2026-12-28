@@ -53,7 +53,7 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 - The old worktrees were removed on 2026-12-27 (the `-store` folder's bitstreams are in `out/board-session/store-wt/`).
 
 ## Also open (not in the owner's list for this handoff; do not lose them)
-- Built, not tried on the board: video DMA (`MEMCOPY` to banks 256-319), sprites in modes 5 and 6, the extra PC keys, two files
+- Built, not tried on the board: video DMA (`MEMCOPY` to banks 256-319), the extra PC keys, two files
   open for writing, a card pull-out.
 - `fpga/STORAGE_D_REVIEW.md` findings 4 (code half) and 6.
 - The carrier board (expected the first week of January): needs its own FPGA build.
