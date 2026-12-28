@@ -40,6 +40,7 @@ C6, 2026-12-22, Gowin V1.9.11.03, GW2AR-18 (20,736 cells, 10,368 slices, 46 bloc
 | Build | Cells | Registers | Slices | Block RAM | Worst setup / hold, ns | Violations |
 |---|---|---|---|---|---|---|
 | **Release, TOP = 3, after the space trims (313484d, 2026-12-28)** | 17,296 | 7,217 | 9,465 (91%) | 42 | **1.115** / 0.074 | 0 / 0 |
+| **Release, TOP = 3, with the screen watch in modes 3-6 (F-236, `f1877c5`, 2026-12-28)** | 17,528 | 7,223 | 9,694 (93%) | 42 | **1.034** / 0.074 | 0 / 0 |
 | **Debug `--lean`, the same (313484d)** | 18,649 | 7,851 | 9,943 (96%) | 44 | **0.305** / 0.213 | 0 / 0 |
 | **Release, TOP = 2 (badf74e)** | 11,512 | 5,092 | 7,637 (74%) | 36 | **0.608** / 0.211 | 0 / 0 |
 | **Debug, TOP = 2 (badf74e)** | 14,824 | 7,043 | 9,053 (87%) | 39 | **0.750** / 0.211 | 0 / 0 |
@@ -213,5 +214,7 @@ With the buffer's answer registered (F-232, 2026-12-27; the copies of `bword` re
 How it is built in the FPGA: all inside the chip, no new outside part. A tap on the stock RAM's write port marks one of 768 cells in one block RAM; a walker reads a marked cell's 8 rows and colour byte through the display RAM's second port in free video phases and hands them to the drawing engine as command 10, once a frame or before a command, `$47`, `$83`/`$84` or a video DMA. Not measured: the time of a sweep of a whole screen (estimated 150,000-300,000 clocks). Not built: `$45` bit 2, modes 3-6, a change of `$58/$59`. Tested in simulation only: not on a board, not tried on a Pi 400.
 
 ## R4 part 2: the screen watch in modes 3-6 (2026-12-28, F-236)
+
+V, one release build by Gowin of `f1877c5`, default placement: **17,528 cells** (14,094 LUT, 2,150 ALU, RAM16 214) of 20,736, 7,223 registers, CLS **9,694** of 10,368 (93%), 42 block RAM of 46, worst setup slack **1.034 ns** (`clk_sd`, the SDRAM's `dq_r` to the sprites' buffer, not a path of this step), worst hold 0.074 ns, 0 violations. Fmax, MHz (needed): clk_sd 127.8 (112.9), clk_mach 30.2 (28.2), clk_pix 46.2 (28.2). Before it (F-235): 17,296 cells, CLS 9,465; so 232 cells and 229 slices more, placement noise included (the design estimated 90-170 cells). `--lean` debug build, same source, default placement: 18,739 cells, 7,857 registers, CLS 10,035 (97%), 44 block RAM, worst setup slack 1.227 ns (`clk_mach`), worst hold 0.077 ns, 0 violations.
 
 How it is built in the FPGA: all inside the chip, no new outside part. A stock cell is 1, 2 or 4 runs of the engine's command 10, one picture cell each: a run counter, a bit doubler on the write into the watch's 16-byte parameter bank (rows are asked twice), one 9-bit adder for the view's place in modes 3-6, the 2-bit `$5A` register with its compare, and a one-picture case in the record clear. No block RAM and no engine program words. A whole redraw is 768, 1,536 or 3,072 runs in modes 1-2, 3-4 and 5-6. Measured on the bench, the longest wait of a video write held during a whole redraw: 129,159 machine clocks in mode 2, 253,532 in mode 4, 509,971 in mode 6 (a frame is 469,504). Not measured: the time of a redraw on the board. Not built: the video ROM. Tested in simulation only: not on a board, not tried on a Pi 400.

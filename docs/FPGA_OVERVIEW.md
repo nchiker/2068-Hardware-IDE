@@ -15,7 +15,7 @@ The newest of these passed the owner's check programs on the board on 2026-12-27
 
 **In the source, not yet on the board:** stock `PRINT` and `PLOT` in modes 3-6, stretched (F-236). **Not built:** the screen ROM for modes 3-6, a real network (needs a Pico 2 W). The string drawing command stays lab only.
 
-**Last release build** (F-234): no timing violations, setup slack 0.862 ns.
+**Last release build** (F-236, not on the board): no timing violations, setup slack 1.034 ns.
 
 **Public download:** published 2026-12-28: bitstream of commit `c16f28e`, card files of `0a039f2`. It has the RAM disk `m:`, sprite overlap (`HIT`), stock `PRINT` and `PLOT` in modes 1 and 2 (not 3-6), the lost-video-write fix, the sprite-loop fix (not tried on the board), LeapNext's `RAM DISK` and `OK` replies, file transfer, modes 5 and 6, the newer boot menu and the network part, which has only been tried with a pretend helper (no real connections yet). Not tried on a Pi 400.
 
