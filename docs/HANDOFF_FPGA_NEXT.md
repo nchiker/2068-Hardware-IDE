@@ -9,7 +9,7 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 - **The public download is not updated:** it is still the `fb20f13` build, without any of these.
 
 ## The owner still has to check by eye
-**Passed, owner at the board (2026-12-27):** `LOAD "c:check"` (`docs/OWNER_CHECK.md`) on the flash release build: every Classic + \* check passed except card out and in, skipped (the owner cannot reach the card with the USB-C power cable plugged in). Program 2 (LeapNext, `c:checkln`) also passed, every check. Still to do: card out and in, and the by-hand list in `docs/OWNER_CHECK.md`.
+**Passed, owner at the board (2026-12-27):** `LOAD "c:check"` (`docs/OWNER_CHECK.md`) on the flash release build: every Classic + \* check passed except card out and in, skipped (the owner cannot reach the card with the USB-C power cable plugged in). Program 2 (LeapNext, `c:checkln`) also passed, every check. Card out and in (check 11) passed too, the same day. Still to do: the by-hand list in `docs/OWNER_CHECK.md`.
 
 - Power-up from flash: the menu appears.
 
@@ -18,7 +18,7 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 - Item 3, part 2: the video ROM for modes 3-6 (`fpga/SCREEN_LINK_BRIEF.md`; the screen watch does not follow a later change of `$58/$59`).
 - Item 4, network: E1-E3 done; E4 and E5 need a Pico 2 W, which the owner does not have yet. Open questions: `fpga/NET_WIRE.md` section 5. Pins 52 and 53 are also the monitor's DDC lines; they worked with the owner's monitor. Wiring: `fpga/PICO_BRIDGE.md`.
 - LeapNext: all `docs/LEAPNEXT_CHANGES.md` rows are sent (2026-12-27).
-- Units listed in `docs/STATUS.md` as "not rerun": run them once, overnight, before the next public download or when the owner asks.
+- Tests: every stale unit was run by name on 2026-12-27 (289 passed, none failed or skipped). The by-name-only units (`only` in `tests/run.mjs`) were not run.
 - A LeapNext card start typed about 24 s after loading the board gave no result (44 s worked). Explained: the owner's card menu counts down 30 s, so LeapNext had not started. Not a fault (the reading of the test timings is inference). Before typing on the board after a load, wait for the menu to finish, over 30 s plus the load, or check the ROM line and FRAMES in the report.
 - A new public download, when the owner asks.
 

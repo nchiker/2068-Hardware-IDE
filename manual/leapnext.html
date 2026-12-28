@@ -55,7 +55,7 @@ code{overflow-wrap:anywhere}
 <p>LeapNext is a BASIC ROM for the lab's &quot;full machine&quot;: SCLD 2 video, banked memory (512K or more), and storage on <code>c:</code>.
 It grew from 2068 Leap V2. There is no tape, no printer, no packages and no ULAplus. All statements are built in.</p>
 <p>This manual describes what the ROM does in the simulator. It has not been checked line by line on real hardware
-(see &quot;Not tried on real hardware&quot;).</p>
+(see &quot;Not tried on a Pi 400&quot; and &quot;On the FPGA board&quot; in section 2).</p>
 <h2 id="contents">Contents</h2>
 <ol><li>A first program</li>
 <li>Starting, Reset and real hardware</li>
@@ -93,7 +93,7 @@ NEXT i</pre>
 <li>A Reset at the very moment a line is being stored or deleted can also give an empty program.</li>
 <li>A long press or power off may lose the program. Save your work.</li>
 <li>Reset closes open files and network links.</li></ul>
-<h3 id="not-tried-on-real-hardware">Not tried on real hardware</h3>
+<h3 id="not-tried-on-a-pi-400">Not tried on a Pi 400</h3>
 <ul><li>Arrays, strings and numbers have been tried on a Pi 400. Nothing added after them has: pictures, sprites, file words, network, <code>SPEED</code>, keys, <code>REG</code>, <code>MEMCOPY</code>, <code>REPEAT</code>, <code>SELECT ON</code>, <code>WHEN ERROR</code>, <code>PLAY</code>, string and array parameters, the program coming back after Reset, <code>SAVE ... ALL</code>, windows.</li></ul>
 <h3 id="on-the-fpga-board">On the FPGA board</h3>
 <p>State on 2026-12-27, as the hardware project reports it (not checked for this manual). The card needs the LeapNext ROM set and its storage program <code>STORAGE.BIN</code>; without the storage program there is no <code>c:</code> (error 21). The files of <code>c:</code> are in the card's <code>FILES</code> folder.</p>
@@ -102,19 +102,27 @@ NEXT i</pre>
 <li>The boot menu, where the set is listed as <code>LeapNext (BASIC)</code>. Starting ROM sets and the storage program from the card.</li>
 <li>Saving, listing, loading, running and deleting files.</li>
 <li><code>FILL</code>, <code>CIRCLE</code>, the box commands and <code>FONT</code>. The ROM needs a board with these drawing commands.</li>
-<li>Modes 5 and 6: circles drawn from LeapNext looked right. Little else has been looked at in these modes.</li>
+<li>Modes 5 and 6: circles drawn from LeapNext looked right.</li>
 <li>Sending files from a PC to the card over the USB cable, from the boot menu (hold S1 for 2 seconds), so the card need not be moved.</li>
-<li>With test programs on a test build at 8x, the results read back from the machine without watching the monitor: <code>TOUCH</code> and moving sprites in modes 5 and 6 (how the sprites look was not checked), scrolling and panning windows, <code>MEMCOPY</code> to and from video memory (banks 256-319), and three files open for writing at once. An older storage program gives an error on the second one.</li></ul>
+<li>With test programs on a test build at 8x, the results read back from the machine without watching the monitor: <code>TOUCH</code> and moving sprites in modes 5 and 6, scrolling and panning windows, <code>MEMCOPY</code> to and from video memory (banks 256-319), and three files open for writing at once. An older storage program gives an error on the second one.</li></ul>
 <p>Built, but not tried on the board (an older board build may lack them):</p>
-<ul><li>The second sound chip (<code>PLAY</code>).</li>
-<li>The extra keys on a real USB keyboard (the only kind that has them). Only key presses sent from a PC have been tried.</li>
-<li>Faster scrolling and copying while a window is open.</li>
+<ul><li>Faster scrolling and copying while a window is open.</li>
 <li>Taking the card out while it is in use.</li>
 <li>Saving the default ROM set and waiting time on the boot menu's Setup page.</li>
-<li><code>COPY</code> from another picture.</li></ul>
+<li><code>COPY</code> from another picture.</li>
+<li>Saving a program on the RAM disk and loading it back.</li>
+<li>Power off and on.</li>
+<li>The tape and cartridge menus, and starting each ROM set in turn.</li></ul>
 <p>In a newer board build, <b>not in the public download</b>:</p>
 <ul><li><code>HIT(n, m)</code> and the RAM disk <code>m:</code> (<code>RAMDISK</code>). With the public download <code>HIT</code> always answers 0 and there is no RAM disk. The RAM disk also needs the matching storage program.</li>
-<li>Test programs for both passed on a test build. No program has yet been run on the newer build itself.</li></ul>
+<li>A LeapNext test program passed on this newer build (not on the public download). It covered:
+<ul><li>top speed 8x, with printing and scrolling in mode 4;</li>
+<li>sprites in modes 5 and 6, including how they look;</li>
+<li><code>HIT</code>, also while sprites move;</li>
+<li>scrolling windows;</li>
+<li>the RAM disk at 1x;</li>
+<li>sound and <code>PLAY</code>;</li>
+<li>the new keys with Shift on a USB keyboard.</li></ul></li></ul>
 <p>Not working or not there yet:</p>
 <ul><li>The network: only a test with a stand-in helper that makes up its answers has run, with no real connection. With no helper the first network word waits about a second and gives error 41.</li></ul>
 <p>Differences from the simulator:</p>
@@ -127,7 +135,7 @@ NEXT i</pre>
 <h2 id="3-the-editor-and-the-typed-commands">3. The editor and the typed commands</h2>
 <h3 id="keys">Keys</h3>
 <div class="wide"><table><tr><th>Key</th><th>Does</th></tr><tr><td>ENTER</td><td>stores the line, goes to the next (<code>FILES</code> on the empty last line runs at once: see below)</td></tr><tr><td>Left, Right (CAPS SHIFT + 5, 8)</td><td>move the cursor</td></tr><tr><td>Up, Down (CAPS SHIFT + 7, 6)</td><td>previous or next line</td></tr><tr><td>DELETE (CAPS SHIFT + 0)</td><td>deletes the character before the cursor</td></tr><tr><td>CAPS SHIFT + 1</td><td>deletes the whole line</td></tr><tr><td>CAPS SHIFT + ENTER</td><td>inserts a blank line</td></tr><tr><td>CAPS SHIFT + SPACE (BREAK)</td><td>stops a running program</td></tr><tr><td>Shift + Left, Right</td><td>start, end of the line</td></tr><tr><td>Shift + Up, Down</td><td>page up, down (20 lines)</td></tr><tr><td>Shift + Backspace</td><td>deletes the character under the cursor</td></tr><tr><td>Shift + EDIT</td><td>puts back the last deleted line (one level)</td></tr><tr><td>Shift + F1</td><td>goes to the <code>PROC name</code> or <code>name:</code> of the name under the cursor</td></tr><tr><td>F1 (empty line)</td><td><code>RUN</code></td></tr><tr><td>F2 (empty line)</td><td><code>LIST</code></td></tr><tr><td>F3, F4</td><td>inserts <code>SAVE </code>, <code>LOAD </code></td></tr><tr><td>F5</td><td>empties the line being edited</td></tr><tr><td>EDIT (empty line)</td><td>recalls earlier commands; press again for older ones</td></tr><tr><td><code>[</code> <code>]</code> <code>\</code></td><td>SYMBOL SHIFT + Y, U, D (or their own keys)</td></tr><tr><td><code>^</code></td><td>SYMBOL SHIFT + H (on the simulator also Shift+6)</td></tr></table></div>
-<p>The F keys, EDIT and the Shift combinations on arrows and Backspace need the new keys (the PC or Pi keyboard; on the FPGA board a USB keyboard, not yet tried there). A bare 2068 keyboard has only the CAPS SHIFT forms.</p>
+<p>The F keys, EDIT and the Shift combinations on arrows and Backspace need the new keys (the PC or Pi keyboard; on the FPGA board a USB keyboard). A bare 2068 keyboard has only the CAPS SHIFT forms.</p>
 <h3 id="what-you-see">What you see</h3>
 <ul><li>Keywords are bold and coloured. Strings and <code>REM</code> text have their own colours. Built-in function names before <code>(</code> show in dark green capitals. The line being typed stays plain.</li>
 <li>A new line starts with the same indent as the line above.</li>
@@ -738,7 +746,7 @@ SOUND 8, 0</pre>
 <pre>PLAY a$ [, b$ [, c$]]
 PLAY &quot;&quot;
 PLAY()</pre>
-<p>Plays up to three voices on the second sound chip while the program goes on. <code>PLAY &quot;&quot;</code> stops the tune. <code>PLAY()</code> is 1 while a tune plays. The FPGA board has the chip, but <code>PLAY</code> has not been tried there.</p>
+<p>Plays up to three voices on the second sound chip while the program goes on. <code>PLAY &quot;&quot;</code> stops the tune. <code>PLAY()</code> is 1 while a tune plays. On the FPGA board <code>PLAY</code> has been tried on a newer build than the public download.</p>
 <div class="wide"><table><tr><th>In the string</th><th>Means</th></tr><tr><td><code>c d e f g a b</code></td><td>notes; capitals are an octave higher</td></tr><tr><td><code>#</code> <code>$</code> before a note</td><td>sharp, flat</td></tr><tr><td><code>&amp;</code></td><td>rest</td></tr><tr><td><code>O0</code>-<code>O8</code></td><td>octave (start 5)</td></tr><tr><td><code>1 3 5 7 9</code></td><td>length: sixteenth, eighth, quarter, half, whole (start 5)</td></tr><tr><td><code>T60</code>-<code>T240</code></td><td>tempo, first string only (start 120)</td></tr><tr><td><code>V0</code>-<code>V15</code></td><td>volume (start 15)</td></tr><tr><td><code>N</code></td><td>separates two numbers</td></tr><tr><td><code>))</code> at the end</td><td>repeat this voice for ever</td></tr></table></div>
 <p>Command letters are capitals and spaces are ignored. A <code>T</code> anywhere in the first string sets the speed. Give voices that repeat the same length. A tune without <code>))</code> plays to its end after the program ends; if any voice repeats, the program's end stops the whole tune. A new <code>PLAY</code>, <code>RUN</code>, <code>NEW</code>, BREAK or an error stops it. A tune that ends or stops also silences <code>SOUND 2</code>. Ties, dotted notes, triplets, envelope and noise are not available.</p>
 <p>Errors: run 15 a bad string (the old tune stops too); run 2 a very complicated third string. More than three strings is <code>UNEXPECTED TOKEN</code>.</p>
