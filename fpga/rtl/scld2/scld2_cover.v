@@ -5,7 +5,7 @@
 // picture's edge by the cell numbers themselves (column < columns, row < rows), so no cut is needed here. Records change only while the engine is stopped, so there is no wait after a window moves.
 // F-211: q_row (COVQ reg, ROW) makes c_q say whether any cell of c_addr's row is covered. q_run (COVQ reg, RUN | RUND) answers c_q as a plain query and then counts, in run_cnt, the further
 // cells of the row in that direction with the same answer, up to the picture's edge (at most 63 clocks; run_busy meanwhile).
-// FPGA: 192 flip-flops, twelve 8-bit subtract-and-compare pairs, a two-way choice for the row query, two output flip-flops; for the run six more
+// FPGA: 168 flip-flops, twelve 7-bit subtract-and-compare pairs, a two-way choice for the row query, two output flip-flops; for the run six more
 // subtract-and-compare pairs and about 20 flip-flops. No block RAM.
 module scld2_cover (
   input clk,
@@ -35,44 +35,46 @@ module scld2_cover (
   initial run_busy = 1'b0;
   genvar n;
   generate for (n = 0; n < 6; n = n + 1) begin : g_win
-    reg [7:0] l = 8'd0, t = 8'd0, w = 8'd0, h = 8'd0;
+    // a column or a row is at most 63, so a left, top, width or height of 64 or more gives the same answers as 64: the values are kept stopped at 64, in 7 bits
+    reg [6:0] l = 7'd0, t = 7'd0, w = 7'd0, h = 7'd0;
+    wire [6:0] wv = |wd[7:6] ? 7'd64 : wd[6:0];
     wire sel = we && wa[6:4] == n + 2 && wa[3:2] == 2'd0;
 `ifdef PLANT_COVOLD
     // bench-only fault: a window that is already open keeps its old place and size
     always @(posedge clk) if (sel) case (wa[1:0])
-      2'd0: if (l == 8'd0 || wd == 8'd0) l <= wd;
-      2'd1: if (t == 8'd0 || wd == 8'd0) t <= wd;
-      2'd2: if (w == 8'd0 || wd == 8'd0) w <= wd;
-      default: if (h == 8'd0 || wd == 8'd0) h <= wd;
+      2'd0: if (l == 7'd0 || wd == 8'd0) l <= wv;
+      2'd1: if (t == 7'd0 || wd == 8'd0) t <= wv;
+      2'd2: if (w == 7'd0 || wd == 8'd0) w <= wv;
+      default: if (h == 7'd0 || wd == 8'd0) h <= wv;
     endcase
 `else
     always @(posedge clk) if (sel) case (wa[1:0])
-      2'd0: l <= wd;
-      2'd1: t <= wd;
-      2'd2: w <= wd;
-      default: h <= wd;
+      2'd0: l <= wv;
+      2'd1: t <= wv;
+      2'd2: w <= wv;
+      default: h <= wv;
     endcase
 `endif
     // cell - left, one bit wider: the top bit says the cell is left of the window (or above it)
-    wire [8:0] dx = {3'd0, col} - {1'b0, l}, dy = {3'd0, row} - {1'b0, t};
+    wire [7:0] dx = {2'd0, col} - {1'b0, l}, dy = {2'd0, row} - {1'b0, t};
 `ifdef PLANT_COVEDGE
-    wire in_x = ~dx[8] && dx[7:0] <= w && w != 8'd0;          // bench-only fault: one column too wide
+    wire in_x = ~dx[7] && dx[6:0] <= w && w != 7'd0;          // bench-only fault: one column too wide
 `else
-    wire in_x = ~dx[8] && dx[7:0] < w;
+    wire in_x = ~dx[7] && dx[6:0] < w;
 `endif
-    wire in_y = ~dy[8] && dy[7:0] < h;
+    wire in_y = ~dy[7] && dy[6:0] < h;
     assign hit[n] = in_x && in_y;
     assign iny[n] = in_y;
-    wire [8:0] sx = {3'd0, snext} - {1'b0, l};
-    assign shit[n] = siny[n] && ~sx[8] && sx[7:0] < w;
+    wire [7:0] sx = {2'd0, snext} - {1'b0, l};
+    assign shit[n] = siny[n] && ~sx[7] && sx[6:0] < w;
     // the row holds a covered cell: the window reaches the picture (it has a width and starts left of its edge) and the row is inside it
 `ifdef PLANT_COVROW
-    wire [8:0] dyr = dy + 9'd1;                                  // bench-only fault: the row answer is one row off
-    assign rowhit[n] = ~dyr[8] && dyr[7:0] < h && w != 8'd0 && l < cols;
+    wire [7:0] dyr = dy + 8'd1;                                  // bench-only fault: the row answer is one row off
+    assign rowhit[n] = ~dyr[7] && dyr[6:0] < h && w != 7'd0 && {1'b0, l} < cols;
 `else
-    assign rowhit[n] = in_y && w != 8'd0 && l < cols;
+    assign rowhit[n] = in_y && w != 7'd0 && {1'b0, l} < cols;
 `endif
-    assign open[n] = w != 8'd0 && h != 8'd0 && l < cols && t < rows;
+    assign open[n] = w != 7'd0 && h != 7'd0 && {1'b0, l} < cols && {1'b0, t} < rows;
   end endgenerate
 
   always @(posedge clk) begin c_q <= q_row ? |rowhit : |hit; any_cov <= |open; end
