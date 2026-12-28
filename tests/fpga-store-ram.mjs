@@ -303,9 +303,12 @@ for (const n of [0, 100, 256]) {
     return d;
   };
   const other = bytes(600, 77);
+  // the used entries whose byte 24 (the re-save's mark) is not 0: there must be none once a save or a start is over
+  const marked = (d) => { const m = d.bench.bank0, out = []; for (let n = 1; n < 256; n++) { const e = 127 * 0x2000 + n * 32; if (m[e] === 1 && m[e + 24] !== 0) out.push(n); } return out; };
   // what a new start finds in state: '' when it is the old file or the new one, whole
   const look = (d, was, now) => {
     d.r(0);
+    if (marked(d).length) return 'the mark is still set after the start, entry ' + marked(d);
     const a = d.load('A').data, b2 = d.load('B').data, got = JSON.stringify(a), which = got === JSON.stringify(was) ? was : got === JSON.stringify(now) ? now : null;
     if (!which) return 'A is ' + a.length + ' bytes, neither the old ' + was.length + ' nor the new ' + now.length;
     if (JSON.stringify(b2) !== JSON.stringify(other)) return 'B changed';
@@ -313,20 +316,24 @@ for (const n of [0, 100, 256]) {
     return free === want ? '' : 'free ' + free + ', not ' + want;
   };
   // old: the bytes A holds; save(d): the re-save; now: the bytes it leaves; high: the old file starts past block 255 and the new one does not, so both bytes of the first block differ
-  for (const [what, old, now, save, high] of [
+  for (const [what, old, now, save, high, first_] of [
     ['300 bytes over 700', bytes(700, 1), bytes(300, 2), (d) => d.save('A', bytes(300, 2))],
     ['700 bytes over 300', bytes(300, 1), bytes(700, 2), (d) => d.save('A', bytes(700, 2))],
     ['nothing over 300', bytes(300, 1), [], (d) => d.save('A', [])],
     ['a first block with both bytes new', bytes(600, 1), bytes(513, 2), (d) => d.save('A', bytes(513, 2)), true],
     ['1 byte appended to 511', bytes(511, 1), [...bytes(511, 1), 9], (d) => d.save('A', [9], 0, 3)],
     ['300 appended to 700', bytes(700, 1), [...bytes(700, 1), ...bytes(300, 2)], (d) => d.save('A', bytes(300, 2), 0, 3)],
+    ['a second re-save', bytes(700, 2), bytes(300, 4), (d) => d.save('A', bytes(300, 4)), false, bytes(900, 5)],
   ]) {
     let d = board(); d.format(KB);
     if (high) d.save('FILL', bytes(255 * 256, 3));
-    d.save('A', old); d.save('B', other);
+    if (first_) { d.save('A', first_); d.save('A', old); same(what + ': no mark after the first re-save', marked(d), []); }
+    else d.save('A', old);
+    d.save('B', other);
     if (high) { d.named(6, 'FILL'); d = board({ bank0: d.bench.bank0 }); d.r(0); }   // (a new start: the search for a free block begins at block 0 again)
     const all = states(d, () => same(what + ': saved', save(d), 0));
     same(what + ': the new file', d.load('A').data, now);
+    same(what + ': no mark after the save', marked(d), []);
     let bad = 0, first = '';
     const note = (at, why) => { if (why && !bad++) first = at + ': ' + why; };
     let last = null;
@@ -339,6 +346,17 @@ for (const n of [0, 100, 256]) {
       last = state;
     });
     check(what + ': every one of ' + all.length + ' cuts leaves the old file or the new one', !bad && last !== null, bad + ' wrong, ' + first);
+  }
+  // re-saved, erased, and another file in the same entry: a start must not copy the old re-save over it
+  { const d = board(); d.format(KB); d.save('A', bytes(700, 1)); d.save('B', other); d.save('A', bytes(300, 2));
+    same('slot used again: no mark after the re-save', marked(d), []);
+    d.named(6, 'A'); d.save('C', bytes(900, 3));
+    const m = d.bench.bank0;
+    same('slot used again: C is in A\'s entry', String.fromCharCode(m[127 * 0x2000 + 33]), 'C');
+    const r = board({ bank0: m });
+    same('slot used again: C and B after a start', [r.load('C').data, r.load('B').data], [bytes(900, 3), other]);
+    same('slot used again: free', r.free(), KB * 1024 - blocks(900) - blocks(600));
+    same('slot used again: no mark after the start', marked(r), []);
   }
 }
 check('nothing written below page 126 of bank 0 (the 2068\'s RAM)', [...banks].every((m) => m.subarray(0, LOW).every((v, i) => v === pattern(i))));

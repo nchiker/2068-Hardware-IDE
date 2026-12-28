@@ -187,7 +187,7 @@ RAMSTART:
         ; fall into RGC: blocks of a file that was being written when the machine was reset are free again
 
 ; the chain map is made to agree with the directory, RFREE counted. A file keeps (size+255)/256 blocks: what an append or a write after FLUSH had linked past that (the entry was not written) is cut off,
-; and a size that asks for more blocks than the chain has (a reset while the entry was being written) is cut to what is there
+; and a size that asks for more blocks than the chain has is cut to what is there (only a disk torn under an older program, which wrote the entry in place; this one cannot leave it)
 RGC:    ld hl,RSEEN
         ld de,RSEEN+1
         ld bc,511
