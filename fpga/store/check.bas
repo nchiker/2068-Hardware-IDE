@@ -68,7 +68,7 @@
 4610 RETURN
 5000 REM ---- 5 overlap ----
 5010 *mode 2
-5020 *dma 254,2,304,0,256: *dma 254,1,304,256,256: *dma 254,4,304,512,128
+5020 *dma 254,2,304,0,256: *dma 254,1,304,256,256: *dma 254,4,304,512,128: *dma 254,0,304,640,128
 5030 PRINT AT 0,0;"Sprite overlap: checking..."
 5040 DIM s(8,4): FOR j=1 TO 8: LET s(j,1)=j*28: LET s(j,2)=j*4: LET s(j,3)=2: LET s(j,4)=1: *sprite j+19,s(j,1),s(j,2),1: NEXT j
 5050 *sprite 0,100,80,0: *sprite 1,100,80,1: LET bad=0: LET c=0
