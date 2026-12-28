@@ -49,16 +49,16 @@ holding no Timex code. The stock ROM files are never changed.
 ## LeapNext (dev ROM choice, part H1, 2026-12-11)
 `leapnext-0.rom` (16K HOME), `leapnext-1.rom` (8K EXROM) and `leapnext-banks.bin` (56K, seven 8K command-ROM banks, fitted
 the way `commands.bin` is) are built by the owner's LeapNext project (`~/Projects/LeapNext`, `node tools/build.mjs`),
-copied unchanged from its `out/build/`. LeapNext build id `925600560c4b` (`out/build/build.json`; LeapNext commit
-`eb63508`: version 3.0.0 with drawing by the video chip's commands and `FONT`, and no network access at `NEW` or start).
-It needs a machine with the SCLD 2 drawing commands. Only `leapnext-banks.bin` differs from the files before (LeapNext
-`fbdf95d`); the build id, which is HOME's, is unchanged. Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
+copied unchanged from its `out/build/`. LeapNext build id `6391bcb1effc` (`out/build/build.json`; LeapNext commit
+`5da8aa8`: a typed `:RAMDISK n` shows `RAM DISK nK` or `RAM DISK REMOVED`, and a typed line that ends without error and
+leaves the screen blank shows `OK`; on the card for the board, not tried there). It needs a machine with the SCLD 2 drawing
+commands. Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
 
 | File | SHA-256 |
 |---|---|
-| `leapnext-0.rom` | `925600560c4b4b763e36178bdf84a6c8ff66b1bf5a476cbf374bd5df7f7331b2` |
-| `leapnext-1.rom` | `212cee30de49d6e4971bec68baf5a4cf7d55882e36261a0ee4369301973cc251` |
-| `leapnext-banks.bin` | `0bef19cbe013e90390bc6f0ce9dbdeb86c04f34f5d3cb87b4f6d5e87c9f56662` |
+| `leapnext-0.rom` | `6391bcb1effc792e8c8bd79a29909de172edcf8aebbe672d504db0e04301f58e` |
+| `leapnext-1.rom` | `96986aec43197d6dd05f11e0c807ed3cb51187e759889d07fac1a5cbb8e8b824` |
+| `leapnext-banks.bin` | `fbc59d49f9c0fdfe6b7eca85f3c44a22bc43dcad7d4c38dc39a866b39a4e4af0` |
 
 LeapNext is a work in progress. Refresh the three files from a newer LeapNext build at its phase ends (and say the new
 build id here); `tests/leapnext.mjs` fails if the hashes here and the files disagree.

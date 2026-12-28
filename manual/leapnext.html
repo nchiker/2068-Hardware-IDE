@@ -103,6 +103,7 @@ NEXT i</pre>
 <li>Saving, listing, loading, running and deleting files.</li>
 <li><code>FILL</code>, <code>CIRCLE</code>, the box commands and <code>FONT</code>. The ROM needs a board with these drawing commands.</li>
 <li>Modes 5 and 6: circles drawn from LeapNext looked right.</li>
+<li>Saving a program on the RAM disk and loading it back, on a newer build (see below).</li>
 <li>Sending files from a PC to the card over the USB cable, from the boot menu (hold S1 for 2 seconds), so the card need not be moved.</li>
 <li>With test programs on a test build at 8x, the results read back from the machine without watching the monitor: <code>TOUCH</code> and moving sprites in modes 5 and 6, scrolling and panning windows, <code>MEMCOPY</code> to and from video memory (banks 256-319), and three files open for writing at once. An older storage program gives an error on the second one.</li></ul>
 <p>Built, but not tried on the board (an older board build may lack them):</p>
@@ -110,7 +111,6 @@ NEXT i</pre>
 <li>Taking the card out while it is in use.</li>
 <li>Saving the default ROM set and waiting time on the boot menu's Setup page.</li>
 <li><code>COPY</code> from another picture.</li>
-<li>Saving a program on the RAM disk and loading it back.</li>
 <li>Power off and on.</li>
 <li>The tape and cartridge menus, and starting each ROM set in turn.</li></ul>
 <p>In a newer board build, <b>not in the public download</b>:</p>
@@ -148,6 +148,7 @@ dismisses the program's last screen as soon as the program ends.</p>
 <li>On the empty line after the last one, ENTER on a line whose first word is <code>FILES</code> runs it at once, as <code>:FILES</code> does, with or without a drive (<code>FILES</code>, <code>FILES &quot;m:&quot;</code>). The word may be in either case and have spaces before it; after it comes the end of the line, a space or a <code>&quot;</code>. So <code>FILES : PRINT 1</code> runs at once, and <code>FILES:PRINT 1</code> (no space) is stored. On a line that is already in the program, or on an inserted line, ENTER stores it. To put <code>FILES</code> into a program, see <code>FILES</code> in section 14.</li>
 <li><code>CAT</code> typed there is a short way to type <code>FILES</code> (<code>CAT</code>, <code>CAT &quot;m:&quot;</code>): it becomes <code>:FILES</code>, so EDIT recalls <code>:FILES</code>. After it comes the end of the line or a <code>&quot;</code>, with or without spaces first; <code>CAT</code> is not a keyword, so <code>cat = 1</code> is an ordinary line, and <code>CAT</code> does nothing special inside a program or after <code>:</code>.</li>
 <li>A line that starts with <code>:</code> is not stored: it runs at once. <code>:PRINT x</code> is an example.</li>
+<li>If a <code>:</code> line runs without an error and leaves the screen blank, <code>OK</code> shows on the last row.</li>
 <li><code>RUN</code>, <code>LIST</code>, <code>NEW</code>, <code>SAVE</code>, <code>LOAD</code> and <code>VERIFY</code> are commands and are typed without the colon. Any other statement typed without a colon is stored in the program.</li>
 <li>After a program stops, its variables stay. <code>:PRINT x</code> and <code>:GOTO label</code> use them. Any change to the program ends this.</li>
 <li>A statement typed with <code>:</code> may not define a label, <code>PROC</code> or <code>DEF FN</code> (error 71).</li>
@@ -212,7 +213,7 @@ SAVE &quot;names&quot; ARRAY n$</pre>
 SAVE &quot;shot&quot; PICTURE
 CLS
 LOAD &quot;shot&quot; PICTURE</pre>
-<p>Program statements. They save or load the picture being drawn on, with its colours. Loading a picture from another mode switches the mode. Typed without a colon, the line is stored in the program; <code>:SAVE &quot;shot&quot; PICTURE</code> does it at once. A missing file is error 22.</p>
+<p>Program statements. They save or load the picture being drawn on, with its colours. Loading a picture from another mode switches the mode. Typed without a colon, the line is stored in the program. Put <code>SAVE ... PICTURE</code> in the program that draws: a typed line starts with a cleared screen, so <code>:SAVE &quot;shot&quot; PICTURE</code> alone saves an empty picture. <code>:CIRCLE 128, 96, 50 : SAVE &quot;shot&quot; PICTURE</code> works. <code>:LOAD &quot;shot&quot; PICTURE</code> shows a saved picture at once. A missing file is error 22.</p>
 <h3 id="web-and-network">Web and network</h3>
 <pre>LOAD &quot;w:host/path&quot;
 :COPY &quot;w:host/path&quot; TO &quot;c:file.txt&quot;
@@ -819,9 +820,9 @@ COPY &quot;a.txt&quot; TO &quot;b.txt&quot;</pre>
 <p><code>RUN</code> it, then type <code>FILES</code>: both files are listed.</p>
 <h3 id="ramdisk"><code>RAMDISK</code></h3>
 <pre>RAMDISK kilobytes</pre>
-<p>Makes the RAM disk <code>m:</code> (up to 1024). <code>RAMDISK 0</code> removes it, with its files. A size that is too large is run 24; using <code>m:</code> without a RAM disk is run 21. On the FPGA board the RAM disk is not in the public download yet (section 2).</p>
+<p>Makes the RAM disk <code>m:</code> (up to 1024). <code>RAMDISK 0</code> removes it, with its files. Typed (<code>:RAMDISK 64</code>), it says what it did: <code>RAM DISK 64K</code> (the size given), or <code>RAM DISK REMOVED</code>. Run by a program it gives no message, also in a <code>PROC</code> that a typed line calls or inside a typed <code>FOR</code> loop (a typed line that leaves the screen blank still shows <code>OK</code>). The exception: a typed <code>:GOTO</code> into a program outside any <code>PROC</code> or loop shows the message. A size that is too large is run 24; using <code>m:</code> without a RAM disk is run 21. On the FPGA board the RAM disk is not in the public download yet (section 2).</p>
 <pre>RAMDISK 64</pre>
-<p><code>RUN</code> it, then type <code>FILES &quot;m:&quot;</code>: the RAM disk is empty, so only the free bytes show. <code>:RAMDISK 0</code> removes it.</p>
+<p><code>RUN</code> it, then type <code>FILES &quot;m:&quot;</code>: the RAM disk is empty, so only the free bytes show. <code>:RAMDISK 0</code> removes it and shows <code>RAM DISK REMOVED</code>.</p>
 <h3 id="open-close-fprint-fline-feof"><code>OPEN</code>, <code>CLOSE</code>, <code>FPRINT</code>, <code>FLINE$</code>, <code>FEOF</code></h3>
 <pre>OPEN(name$, mode$)
 CLOSE handle
