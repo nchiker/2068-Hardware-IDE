@@ -1,13 +1,13 @@
 // Ours (F9 part 4b), MIT. The DMA's movers (F9_BRIEF.md 2.3, F-83, F9_MOVERS_PLAN.md changed by the builder, see fpga/figures/f9-memory-dma.md): copies one piece (up to 4,096 bytes) byte by byte at the machine clock.
 // clk_mach only. It replaces the plan's "source word cache, 4:1 byte-lane shifter and display FIFO" by a byte-serial datapath that is cheaper and keeps the same times:
-//   - SOURCE: SDRAM (place 0 $8000-$FFFF = bank 0 offset addr - $8000, place 1 = bank 3): word reads in the CPU's phase-0 slot (d_rd), the word held in `cw`, one byte lane a clock; the next word is read ahead into `nw`.
+//   - SOURCE: SDRAM (place 0 $8000-$FFFF = bank 0 offset addr - $8000, place 1 = bank 3): word reads in the CPU's phase-0 slot (d_rd), the word held in `cw`, one byte lane a clock; the next word is read ahead and waits in the port's d_q.
 //     Video memory (place 2, R3b) is SDRAM too: bank 1, byte $100000 + address. A go that touches it first waits until the drawing engine is free (vw: the movers start, then stand still; the hold waits for them).
 //     Display RAM (place 0 $4000-$7FFF): a byte through port A (dp_use, one clock for the address, the byte in dp_q the next clock). A fill: the byte desc[1].
 //   - TARGET: SDRAM: the bytes go into the lanes of `ow` (any order, up or down), the word moves to `wq` when complete (or at the piece's last byte) and is written in the CPU's phase-6 slot (d_wr, a mask of the lanes written).
 //     Display RAM: the byte is written through port A at exactly t0 + D + 4k (t0 = the go's tick, k = the go index of the byte, D = 24, F-84): `due` counts the clocks to the next display byte (+4 for every byte moved, -1 a clock).
 //   - ORDER: up, or down (same place, target > source, target < source + length: from the top byte, as core/dma.js): the address counters sa, ta count by byte, +1 or -1; a piece goes on where the last one stopped.
 // An overlapping copy reads each byte before a write can reach it (the stream is at most a word ahead of the writes; see the brief's note in the FPGA note).
-// FPGA: two 21-bit up/down counters, a 13-bit byte counter, a 15-bit clock counter, 4 words of flip-flops, a 4:1 byte multiplexer, a few comparators; no RAM.
+// FPGA: two 21-bit up/down counters, a 13-bit byte counter, a 15-bit clock counter, 3 words of flip-flops, a 4:1 byte multiplexer, a few comparators; no RAM.
 module ts_dma_mv (
   input clk, input clr, input tick, input [2:0] ph,
   input go_t,                                             // one tick: phase 0 of R2 of a go (the time origin t0)
@@ -38,6 +38,9 @@ module ts_dma_mv (
   reg [20:0] sa, ta, ssum, tsum; reg [12:0] nb; reg [14:0] due; reg [18:0] ra, wad, wqad;
   reg sf8; reg sf, smp, rseen0, pre_rd, aok, aok_v; reg [1:0] jw, oc;                     // F10: sf the go ran above 1x; smp: the piece is under 16 bytes (the refresh waits); rseen0: the read in flight has been seen not ready; jw: ticks since the last job was issued
   reg vw = 1'b0;                                          // waiting for the engine
+`ifdef VERILATOR
+  reg [31:0] nw_chk = 32'd0;     // bench only: the word as it arrived; it must still be in d_q when `cw` takes it
+`endif
   // a short piece that waits for the engine does not hold back the port's slot jobs (the refresh, the engine): the engine could never finish
 `ifdef PLANT_DMAVW
   assign d_mode = {sf && smp && st != S_IDLE, sf && st != S_IDLE};            // planted fault (bench only): a waiting short piece holds the engine back
@@ -45,7 +48,7 @@ module ts_dma_mv (
   assign d_mode = {sf && smp && st != S_IDLE && !vw, sf && st != S_IDLE};
 `endif
   wire jfree = sf && jw == 2'd0 && !d_busy;
-  reg [31:0] cw, nw, wq; reg [7:0] l0, l1, l2, l3; reg [3:0] om, wm; reg cwv, nwf, rinfl, dv, owf, wqf; reg [1:0] nrd;
+  reg [31:0] cw, wq; reg [7:0] l0, l1, l2, l3; reg [3:0] om, wm; reg cwv, nwf, rinfl, dv, owf, wqf; reg [1:0] nrd;
   wire fill = sp == 8'd4, s0 = sp == 8'd0, s1 = sp == 8'd1, t1 = tp == 8'd1, s2 = sp == 8'd2, t2 = tp == 8'd2;
   wire s_sd = s0 || s1 || s2;                             // the source is SDRAM (display RAM aside)
 `ifdef PLANT_DMAFREE
@@ -121,7 +124,7 @@ module ts_dma_mv (
   always @(posedge clk) if (clr) begin
     st <= S_IDLE; down <= 1'b0; dpre <= 1'b0; cwv <= 1'b0; nwf <= 1'b0; rinfl <= 1'b0; dv <= 1'b0; owf <= 1'b0; wqf <= 1'b0; om <= 4'd0; wm <= 4'd0; nb <= 13'd0; due <= 15'd0; late <= 1'b0; bad <= 1'b0; nrd <= 2'd0;
     sf <= 1'b0; sf8 <= 1'b0; smp <= 1'b0; rseen0 <= 1'b0; jw <= 2'd0; pre_rd <= 1'b0; oc <= 2'd0; aok <= 1'b0; aok_v <= 1'b0; vw <= 1'b0;
-    sa <= 21'd0; ta <= 21'd0; ssum <= 21'd0; tsum <= 21'd0; ra <= 19'd0; wad <= 19'd0; wqad <= 19'd0; cw <= 32'd0; nw <= 32'd0; wq <= 32'd0; l0 <= 8'd0; l1 <= 8'd0; l2 <= 8'd0; l3 <= 8'd0;
+    sa <= 21'd0; ta <= 21'd0; ssum <= 21'd0; tsum <= 21'd0; ra <= 19'd0; wad <= 19'd0; wqad <= 19'd0; cw <= 32'd0; wq <= 32'd0; l0 <= 8'd0; l1 <= 8'd0; l2 <= 8'd0; l3 <= 8'd0;
   end else if (tick) begin
     // the time origin and the clock count to the next display byte
     if (jw != 2'd0) jw <= jw - 2'd1;
@@ -163,12 +166,22 @@ module ts_dma_mv (
         // the word that was read arrives in phase 6 of its T-state
         if (sf && !aok_v) begin aok <= d_ok; aok_v <= 1'b1; end
         if (sf ? arr_s : (rinfl && ph == 3'd6)) begin
-          if (sf && !cwv && !nwf) begin cw <= d_q; cwv <= 1'b1; end else begin nw <= d_q; nwf <= 1'b1; end      // above 1x a word that finds `cw` empty goes straight into it
+          if (sf && !cwv && !nwf) begin cw <= d_q; cwv <= 1'b1; end      // above 1x a word that finds `cw` empty goes straight into it
+          else begin                                     // the next word waits in the port's d_q: no read is issued while nwf, so d_q stays
+            nwf <= 1'b1;
+`ifdef VERILATOR
+            nw_chk <= d_q;
+`endif
+          end
           if (sf) begin aok <= d_ok; oc <= oc - 2'd1 + (rd_now ? 2'd1 : 2'd0); rinfl <= (oc > 2'd1) || rd_now; end else begin rinfl <= 1'b0; if (!d_ok) bad <= 1'b1; end
         end
         if (rinfl && !d_ok) rseen0 <= 1'b1;
         if (rd_now) begin rinfl <= 1'b1; rseen0 <= 1'b0; if (sf && !arr_s) oc <= oc + 2'd1; ra <= ra + dlt[18:0]; jw <= 2'd1; if (nrd != 2'd3) nrd <= nrd + 2'd1; end
-        if (!cwv && nwf) begin cw <= nw; cwv <= 1'b1; nwf <= 1'b0; end
+        if (!cwv && nwf) begin
+          cw <= d_q; cwv <= 1'b1; nwf <= 1'b0;
+`ifdef VERILATOR
+          if (nw_chk !== d_q) $fatal(1, "ts_dma_mv: d_q changed while the next word waited in it: %h then %h", nw_chk, d_q);`endif
+        end
         if (issue_d) begin dv <= 1'b1; sa <= sa + dlt; end
         if (cs) begin
           nb <= nb - 13'd1; ta <= ta + dlt; dv <= 1'b0;
