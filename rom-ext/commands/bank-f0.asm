@@ -710,6 +710,8 @@ spriteread:
         djnz .r
         ret
 
+        include "sprwait.inc"   ; shared with bank F2
+
 ; *sprite n,x,y[,p[,f]]: sprite n with its bottom left pixel at SCREEN point x,y (counted like PLOT), shape p (left out: the shape and the
 ; mirror stay), f: 0 none, 1 mirrored, 2 upside down, 3 both. Shows the sprites. Written through the shadow records with go set, so the
 ; statement's sprite changes all at once at the next latch.
@@ -757,6 +759,7 @@ spritecmd:
         jp nc,outofrange
         ld (ix+4),a
         call motionmode
+        call spwait             ; a change still waiting from an earlier frame is not dropped
         call spriteread
         ld a,(ix+0)
         ld (ix+8),a
@@ -799,6 +802,7 @@ spritecmd:
         out (DATA),a
         inc hl
         djnz .w
+        call spstamp
         ld a,M_SPRCTL
         call getreg
         and 4                   ; "with flip" as it was
@@ -820,6 +824,7 @@ hidecmd:
         jp nc,outofrange
         ld d,a
         call motionmode
+        call spwait
         ld b,M_SPRITE
         ld c,d
         call setreg
@@ -847,6 +852,7 @@ hidecmd:
         djnz .skip2
         ld a,e
         out (DATA),a
+        call spstamp
         ld a,M_SPRCTL
         call getreg
         and 5

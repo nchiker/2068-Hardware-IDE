@@ -1940,6 +1940,7 @@ codeend:
         ASSERT $ <= GATE
 
         include "gate.inc"
+        include "sprwait.inc"   ; shared with bank F0
         include "sprites.inc"   ; above the gate (the build checks the limit, $3C88)
         include "winput.inc"    ; and this
         ASSERT $ <= $3C89

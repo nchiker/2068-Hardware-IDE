@@ -39,10 +39,13 @@ const stop = (m) => { chord(m, BREAK); run(m, 30); return text(m); };
   enter(m, '{INK} 2: *box 0,0,16,16: *shape 1,0,0: {INK} 0: {CLS}');
   enter(m, '10 {DIM} s(16,4): {FOR} i=1 {TO} 16: {LET} s(i,1)=i*14: {LET} s(i,2)=i*9: {LET} s(i,3)=3: {LET} s(i,4)=i-8: *sprite i-1,0,0,1: {NEXT} i');
   enter(m, '20 *sprites s(): {GO TO} 20');
-  go(m, 650);          // at some moments every x step happens to point the same way (all 3 at first): this is not one
+  go(m, 600);
+  // At some moments every x step points the same way (all 3 at first), so the turns are looked for over a stretch.
+  let back = false;
+  for (let f = 0; f < 120; f++) { run(m, 1); const x = rowsOf(m, 's').map((r) => r[2]); back ||= x.some((d) => d < 0) && x.some((d) => d > 0); }
   const v = m.added.video, rows = rowsOf(m, 's');
   check('sixteen bouncing: all shown, all inside the edges, steps turned both ways', v.sprites.on && v.sprites.list.length === 16
-    && rows.every((r) => r[0] >= 0 && r[0] <= 240 && r[1] >= 0 && r[1] <= 160) && rows.some((r) => r[2] < 0) && rows.some((r) => r[2] > 0), JSON.stringify(rows.slice(0, 4)));
+    && rows.every((r) => r[0] >= 0 && r[0] <= 240 && r[1] >= 0 && r[1] <= 160) && back, JSON.stringify(rows.slice(0, 4)));
   save(m, 'sprites', 'p3-1-sixteen');
   check('... BREAK stops it', /BREAK/.test(stop(m)));
 }
@@ -152,6 +155,36 @@ for (const [speed, rows] of [[4, 8], [4, 16], [8, 64]]) {
     seen.add(sprite(m, 0, true).x);
   }
   check('two tables in a PAUSE 1 loop: both move every frame, together', apart === 0 && seen.size > 50, `${apart} frames apart, ${seen.size} places`);
+  stop(m);
+}
+// *flip returns before line 39, where its picture is taken: the sprites' change waits with it and must not be dropped.
+for (const [speed, rows] of [[4, 8], [4, 16], [8, 64]]) {
+  const m = lab(2, { speed }, false);
+  enter(m, `10 {DIM} s(${rows},4): {FOR} i=1 {TO} ${rows}: {LET} s(i,3)=1: *sprite i-1,0,0,1: {NEXT} i`);
+  enter(m, '20 *sprites s(): *flip: {GO TO} 20');
+  go(m, 300);
+  const seen = new Set();
+  for (let f = 0; f < 60; f++) { run(m, 1); seen.add(sprite(m, 0, true).x); }
+  check(`${speed}x, ${rows} rows, *sprites s(): *flip in a loop: what is shown moves`, seen.size > 25, `${seen.size} places in 60 frames`);
+  stop(m);
+}
+// Statements of one pass share the change waiting from that pass: they are shown in the same frame.
+for (const [what, setup, line, other] of [
+  ['*sprites a(): *sprites b(),8', '{DIM} a(8,4): {DIM} b(8,4): {FOR} i=1 {TO} 8: {LET} a(i,3)=1: {LET} b(i,3)=1: *sprite i-1,0,0,1: *sprite i+7,0,0,1: {NEXT} i', '*sprites a(): *sprites b(),8: {PAUSE} 2', 8],
+  ['*sprite 0: *sprites s(),1', '{LET} x=0: {DIM} s(8,4): {FOR} i=1 {TO} 8: {LET} s(i,3)=1: *sprite i,0,0,1: {NEXT} i', '{LET} x=x+1: *sprite 0,x,0,1: *sprites s(),1: {PAUSE} 2', 1],
+]) {
+  const m = lab(2, { speed: 8 }, false);
+  enter(m, `10 ${setup}`);
+  enter(m, `20 ${line}: {GO TO} 20`);
+  go(m, 300);
+  const seen = new Set();
+  let apart = 0;
+  for (let f = 0; f < 60; f++) {
+    run(m, 1);
+    if (sprite(m, 0, true).x !== sprite(m, other, true).x) apart++;
+    seen.add(sprite(m, other, true).x);
+  }
+  check(`8x, ${what}: PAUSE 2 in a loop: both move, in the same frame`, apart === 0 && seen.size > 25, `${apart} frames apart, ${seen.size} places`);
   stop(m);
 }
 // "With flip" the change waits for *flip, so *sprites does not wait for it.

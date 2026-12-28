@@ -10,8 +10,6 @@ SP_SPRITE  equ $60
 SP_DATA    equ $61
 SP_CONTROL equ $64
 SP_MAX     equ 64
-SP_LINE    equ $66              ; the line being displayed: $66 low, $67 high
-SP_LATCH   equ 39               ; the line at whose start the chip takes a change
 
 ; The frame, from IX.
 SPF_ROW    equ 0                ; word: the row being done
@@ -148,26 +146,8 @@ spritescmd:
         add hl,de
         djnz .check
         ; Second pass: compute, write back, place.
-        ; Go is off while the records are written, which would drop a change the chip has not taken yet: a loop with PAUSE 1,
-        ; starting before line 39 every pass, would then never show one. So while a change waits and line 39 is still to come,
-        ; wait for it. Not "with flip": that change waits for *flip. After line 39 nothing is waited for (two tables go out
-        ; together).
-.taken: ld a,SP_CONTROL
-        call getreg
-        and 6                   ; go, "with flip"
-        cp 2
-        jr nz,.free
-        ld a,SP_LINE
-        call getreg             ; (reading the low byte holds the high one)
-        ld c,a
-        ld a,SP_LINE+1
-        call getreg
-        or a
-        jr nz,.free
-        ld a,c
-        cp SP_LATCH
-        jr c,.taken
-.free:  ld a,SP_CONTROL         ; go off while the records are written (as *sprite)
+        call spwait             ; a change still waiting from an earlier frame is not dropped (sprwait.inc)
+        ld a,SP_CONTROL         ; go off while the records are written (as *sprite)
         call getreg
         and 5                   ; shown and "with flip" as they were
         ld c,a
@@ -231,6 +211,7 @@ spritescmd:
         add hl,de
         dec (ix+SPF_LEFT)
         jr nz,.row
+        call spstamp
         ld a,SP_CONTROL
         call getreg
         and 4                   ; "with flip" as it was
