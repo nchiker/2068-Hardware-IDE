@@ -27,7 +27,7 @@ It starts several ROMs from a menu:
 2. `ts2068-card.zip`. Unzip it to the top of the card. It has the ROM sets, LeapNext included, the demo tapes `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`, the test cartridge, and `SPEED.TXT` for CLASSIC + * COMMANDS and LeapNext. All the card's files are listed in 7.4.
 3. `pico_bridge.uf2`, the keyboard firmware.
 
-**The download** is built from commit `fb20f13` (2026-12-27), with the newer menu (2.2, 2.3) and the network part. Real network connections are not there yet: the network has passed on the board only with a pretend helper on the Pico, `pico_bridge.uf2` is the keyboard firmware alone (the menu shows the network as off), and a real network needs a Pico 2 W, not built. Saving on the Setup page has never been tried on a real card.
+**The download** (published 2026-12-28) has the bitstream of commit `c16f28e` and the card files of `0a039f2`. It has the newer menu (2.2, 2.3), the RAM disk `m:`, the sprite overlap answer `$84` (`HIT`), stock `PRINT` and `PLOT` in modes 1 and 2 (not 3-6), a fix for lost video memory writes, a fix for sprite loops that showed nothing, LeapNext's `RAM DISK` and `OK` replies, and the network part. The bitstream passed the owner's two check programs on the board (2026-12-27), with an earlier LeapNext and before the sprite fix; LeapNext's replies passed a typed test on a board (2026-12-28). The sprite fix and this card zip as a whole have not been tried on a board. Nothing has been tried on a Pi 400. Real network connections are not there yet: the network has passed on the board only with a pretend helper on the Pico, `pico_bridge.uf2` is the keyboard firmware alone (the menu shows the network as off), and a real network needs a Pico 2 W, not built. Saving on the Setup page has never been tried on a real card.
 
 With these, do 2.1, load the bitstream (`openFPGALoader -b tangnano20k ts2068-fpga.fs`), then 2.4. Sections 2.2 and 2.3 build the card and bitstream yourself.
 
@@ -69,8 +69,8 @@ node tools/fpga-card.mjs DIR --leapnext PATH
 
 - `DIR` is a new or empty folder on your computer. Copy `ROMS`, `CARTS` and `FILES` from it to the root of the card.
 - `PATH` is a folder holding `leapnext-0.rom`, `leapnext-1.rom` and `leapnext-banks.bin`.
-  - LeapNext (build `925600560c4b`, version 3.0.0) is in the download's `ROMS/LEAPNEXT` folder. Its source is at https://github.com/nchiker/LeapNext.
-  - To build the card with LeapNext yourself, use `--leapnext roms`. This repo's `roms/` now holds a newer LeapNext (build `6391bcb1effc`) than the download; for the download's build, check out `fb20f13` first.
+  - LeapNext (build `6391bcb1effc`) is in the download's `ROMS/LEAPNEXT` folder, the same as this repo's `roms/`. Its source is at https://github.com/nchiker/LeapNext.
+  - To build the card with LeapNext yourself, use `--leapnext roms`.
   - Leave `--leapnext` off for no LeapNext.
 - **For speed:** make a file `SPEED.TXT` holding `8` in `ROMS/CLASSICX`, `ROMS/LEAPNEXT` and `ROMS/LEAPV2`. Without it a set stays at 1x. CLASSIC (row 0) is always 1x.
 - For tapes, make a folder `TAPES` and copy `.TAP` files into it. Use names of up to 8 characters (the menu shows short names). The whole card layout is in 7.4.
@@ -84,8 +84,6 @@ To build your own release build you need Gowin EDA 1.9.11.03 Education, run as `
 node fpga/build/build.mjs ts --release
 openFPGALoader -b tangnano20k out/fpga/build/ts_release/impl/pnr/ts_release.fs
 ```
-
-A build from the current `main` also has four things the download does not, and this guide describes the download: the RAM disk `m:`, the sprite overlap answer `$84` (`HIT`), stock `PRINT` and `PLOT` in modes 1 and 2, and a fix for lost video memory writes.
 
 If you were given a `.fs` file, load that with the same `openFPGALoader` line. It loads into RAM, so load again after power-off. The older `ts2068-fpga-5f6c272.fs` download does not have most of what this guide describes.
 
@@ -164,19 +162,21 @@ Punctuation keys type their symbol (`*` is Shift+8). The layout is US. On the st
 | Tried on a board | Never tried on a board |
 |---|---|
 | menu, Classic, Leap V2 from the card, USB keyboard, S1 | tapes picked from the card menu |
-| speeds 1x, 2x, 4x, 8x with LeapNext (debug build) | the new keys (`@key`, `*keys`, `KEY()`) |
-| modes 1-4, palette, two pictures, camera, FLASH | faster scrolling while a window is open |
-| sprites demo, windows (at 4x, not 8x); both showpiece demos | the Classic+* `c:` words other than `LOAD` |
-| FILL, CIRCLE, boxes, FONT from LeapNext | several files open for writing |
-| `*fill`, `*dma`, `@frames`; HDMI sound (beeper, tape) | a matrix keyboard, the speaker amplifier |
+| speeds 1x, 2x, 4x, 8x (the owner's checks ran at 8x) | a matrix keyboard, the speaker amplifier |
+| modes 1-4, palette, two pictures, camera, FLASH | saving on the Setup page |
+| sprites demo, windows, faster scrolling with a window open; both showpiece demos | a real network (needs a Pico 2 W) |
+| FILL, CIRCLE, boxes, FONT from LeapNext | most Classic+* `c:` words one by one |
+| `*fill`, `*dma`, `@frames`; HDMI sound (beeper, tape) | the sprite fix for loops (2026-12-28) |
 | the second sound chip (music in both demos) | |
 | cartridges (`TEST.DCK`) | |
 | `LOAD "c:..."`, `LOAD ... PICTURE` from the card | |
 | the stock ROM loaded from the card | |
 | LeapNext files: save, list, load, delete | |
-| modes 5 and 6 (circles from LeapNext) | DMA to video memory; sprites in modes 5 and 6 (both passed later, on a newer build) |
-| files sent from the PC (7.8) | saving on the Setup page |
-| network, with a pretend helper on the Pico (firmware not in the download) | a real network (needs a Pico 2 W) |
+| modes 5 and 6 (circles from LeapNext); DMA to video memory; sprites in modes 5 and 6 | |
+| RAM disk `m:`; `HIT`; `PRINT` and `PLOT` in modes 1 and 2 | |
+| several files open for writing; card out and in; the new keys | |
+| files sent from the PC (7.8) | |
+| network, with a pretend helper on the Pico (firmware not in the download) | |
 
 The stock AY chip (`SOUND`) has no recorded check of its own.
 
@@ -287,7 +287,7 @@ Demo: `chips.tap`.
 
 Everything here is the SCLD 2, a second video chip with its own 512K of video memory. The ROM sets that can use it are CLASSIC + * COMMANDS and LeapNext. The stock picture and its modes (port `$FF`: second screen, hi-colour, 512 wide) work as on a 2068 in every set.
 
-**Important on the board:** the chip does not copy the stock screen. In modes 1-6, BASIC's `PRINT`, `PLOT`, `DRAW`, `CIRCLE` and `CLS` do not show, and after `*mode 1` you cannot see what you type. The lab can differ here (it has a video ROM that shows them). In Classic+*, end a test program with `PAUSE 0: *mode 0`. LeapNext draws its own text through the chip and is not affected.
+**Important on the board:** in modes 1 and 2 the chip copies the stock screen, so BASIC's `PRINT`, `PLOT`, `DRAW` and `LIST` show. **In modes 3-6 it does not:** they do not show, and after `*mode 3` you cannot see what you type. The lab can differ here (it has a video ROM that shows them). In Classic+*, end a test program in modes 3-6 with `PAUSE 0: *mode 0`. LeapNext draws its own text through the chip and is not affected.
 
 ### 5.1 Modes and pictures
 
@@ -438,7 +438,7 @@ Touches are found dot by dot as the screen is shown. Question `$83` gives 8 byte
 | `*hide n` | hide sprite n |
 | `*touch a[,b]` | 64 bytes at address a (23756 up), one a sprite; b sets the background colour |
 | `@touch(n)` | 0 none, 1 a sprite, 2 the picture, 3 both |
-| `*hit a,n,m`, `@hit(n,m)` | **always 0 on the board** (the lab answers) |
+| `*hit a,n,m`, `@hit(n,m)` | 1 if sprites n and m overlap now, else 0 |
 | `@frames` | frame count |
 | `*save "c:name" screen`, `*load "c:name" screen` | a picture in modes 1-6, to `c:` or tape |
 | `*fill n` | fills the **stock** screen's colour bytes with n (not the FILL of 5.2) |
@@ -532,7 +532,7 @@ Type a program line by line, then `run`. A line starting with `:` runs at once. 
 | `WINDOW n,left,top,w,h`, `WINDOW n`, `WINDOW`, `WINDOW SCROLL r`, `WINDOW PAN c` | windows 1-6 |
 | `PICTURE draw,show`, `FLIP`, `CAMERA x,y` | the two pictures and the view |
 | `GRAB shape,x,y`, `SPRITE n,x,y,shape[,flip]`, `MOVE n,x,y`, `MOVE array(,)[,first]` | sprites |
-| `HIDE n`, `SHOW n`, `TOUCH(n)`, `HIT(n,m)` | `HIT` answers 0 on the board |
+| `HIDE n`, `SHOW n`, `TOUCH(n)`, `HIT(n,m)` | sprites touched and overlapping |
 
 In modes 1 and 2, colours 0-7 follow the 8 x 8 cell rule. Colour 0 (black) is see-through in sprites.
 
@@ -610,7 +610,6 @@ CLOSE h
 - `FILL` overwrites video banks 312-317 (fewer in modes 1-4). It is slower on the board than in the lab.
 - `FONT address`: keep the space character blank. Text prints about half as fast in modes 1-2 with a font set. `font` and `window` are reserved words.
 - `LOAD ... CODE` works only as a typed command.
-- `HIT(n, m)` answers 0 on the board.
 
 ## 7. Files
 
@@ -820,11 +819,8 @@ These were not run for this guide.
 
 ## 9. Not in this build
 
-- DMA or `MEMCOPY` to video memory (banks 256-319) and sprites in picture modes 5 and 6 are in the download but were not tried on a board when it was published. Both passed on the board with a later build (2026-12-27).
 - Real network connections (`w:`, `n:`). The download has the machine's side; it has passed on the board only with a pretend helper in a Pico firmware built from source (2026-12-26; `fpga/PICO_BRIDGE.md`). A real network needs a Pico 2 W and is not built.
-- The RAM disk `m:` (`FORMAT "m:"`, LeapNext's `RAMDISK`).
-- The sprite overlap question `$84`: `HIT`, `@hit` and `*hit` answer 0.
-- The link from the stock screen to the SCLD 2 (section 5).
+- The link from the stock screen to the SCLD 2 in modes 3-6 (section 5).
 - HOME cartridge pages.
 - A joystick.
 - A matrix or PS/2 keyboard for the new keys. The board has pins for a 2068 key matrix (rows 26,27,16,15,28,25,29,30; columns 73,74,80,85,77), never tried.

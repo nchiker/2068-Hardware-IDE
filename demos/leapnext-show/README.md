@@ -3,13 +3,13 @@
 A showcase written in LeapNext BASIC for the TS2068 FPGA machine: nine parts, each one `PROC`, each with a caption
 naming the statements it uses. Original code, art and music; two photographs (NASA, and one of a TS2068 from timexsinclair.com). 689 lines, 20K. No machine code.
 **Parts 1, 8 and 10 use picture modes 5 and 6 (512 x 384): they need a board build with those modes.** The public download
-of 2026-12-27 has them; on the board this version has not been tried.
+of 2026-12-28 has them; on the board this version has not been tried.
 
 ## Run it on the board
 
 1. Copy `LEAPSHOW.BAS`, `EARTH.TAP`, `EARTH.PAL` and `TS2068.TAP` from `demos/leapnext-show/` into the SD card's `FILES` folder.
    Keep the names. Without the two `EARTH` files part 8 only says to copy them.
-2. The card's `ROMS/LEAPNEXT` must hold LeapNext build `925600560c4b` or later (it is in the card download),
+2. The card's `ROMS/LEAPNEXT` must hold LeapNext build `925600560c4b` or later (the card download has `6391bcb1effc`),
    and `ROMS/LEAPNEXT/SPEED.TXT` should hold `8`.
 3. Start the LEAPNEXT set and type:
 

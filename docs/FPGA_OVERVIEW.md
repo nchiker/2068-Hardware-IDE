@@ -9,7 +9,7 @@ This section is current; the sections below it were written as the work went and
 
 **Tried on the Tang Nano 20K** (built from the source, one board, owner at the monitor): the stock 2068, its ROM read from the SD card; a menu of ROM sets on the card; Classic+\*; up to 1,792K of added memory and the DMA; SCLD 2 picture modes 1 to 4 with the drawing engine, second picture, windows (at 4x), sprites, `FILL` and `CIRCLE`; circles and sprites in modes 5 and 6; video DMA; sprite overlap `$84`; the RAM disk `m:`; stock `PRINT` and `PLOT` into modes 1 and 2; the new keys; faster scrolling with a window open; several files open for writing; a card pulled out and put back; 1x, 2x, 4x and 8x (above 1x the processor may wait for memory; the speed tests of 8x used a debug build); sound over HDMI, the second AY in the demos; cartridges; storage (`c:`) from LeapNext; files sent from a PC to the card over USB; the network with a pretend helper on the Pico; a USB keyboard through a Raspberry Pi Pico.
 
-The newest of these passed the owner's check programs on the board on 2026-12-27 (`docs/OWNER_CHECK.md`), on the release build in flash, which also has a fix for lost video memory writes. The public download does not have the RAM disk, `$84`, the stock-screen link or that fix.
+The newest of these passed the owner's check programs on the board on 2026-12-27 (`docs/OWNER_CHECK.md`), on the release build in flash, which also has a fix for lost video memory writes. The public download has this bitstream (published 2026-12-28).
 
 **In the source, not yet tried on the board:** tapes picked from the card menu. The newest boot menu (with the Setup page) is in the board's flash and the owner has seen it; saving on Setup has never been tried on a real card.
 
@@ -17,7 +17,7 @@ The newest of these passed the owner's check programs on the board on 2026-12-27
 
 **Last release build** (F-234): no timing violations, setup slack 0.862 ns.
 
-**Public download:** built from commit `fb20f13` (2026-12-27). It has file transfer, modes 5 and 6, the newer boot menu and the network part, which has only been tried with a pretend helper (no real connections yet).
+**Public download:** published 2026-12-28: bitstream of commit `c16f28e`, card files of `0a039f2`. It has the RAM disk `m:`, sprite overlap (`HIT`), stock `PRINT` and `PLOT` in modes 1 and 2 (not 3-6), the lost-video-write fix, the sprite-loop fix (not tried on the board), LeapNext's `RAM DISK` and `OK` replies, file transfer, modes 5 and 6, the newer boot menu and the network part, which has only been tried with a pretend helper (no real connections yet). Not tried on a Pi 400.
 
 ## What we are trying to do
 The TS2068 Hardware Lab is a browser simulator of a stock TS2068 plus invented extras (faster CPU, more memory, a

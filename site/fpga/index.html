@@ -161,10 +161,11 @@ ul.tight li { margin: 4px 0; }
   <p class="sub"><b>Developer preview.</b> The Timex Sinclair 2068 built in hardware for the Tang Nano 20K board, with the lab’s invented extras, up to 8× speed. An SD card, the board and a Raspberry Pi Pico for a USB keyboard. Use at your own risk.</p>
   <p><b>Three downloads</b></p>
   <div class="dl"><a class="btn" href="ts2068-fpga.fs" download>1. Board: ts2068-fpga.fs</a><a class="btn" href="ts2068-card.zip" download>2. SD card: ts2068-card.zip</a><a class="btn" href="pico_bridge.uf2" download>3. Pico: pico_bridge.uf2</a></div>
-  <p class="fine hash">SHA-256:<br><code>fe5d4f75cacc68a363041992fa073c7eb627971dfe58200983fbcad428bee4d9</code> ts2068-fpga.fs (<a href="ts2068-fpga.fs.sha256">file</a>)<br><code>39eed05198e0043b0dac3a333b135f531231aa64d8a927b1d98d0739064f05b2</code> ts2068-card.zip (<a href="ts2068-card.zip.sha256">file</a>)<br>pico_bridge.uf2: <a href="pico_bridge.uf2.sha256">checksum file</a></p>
+  <p class="fine hash">SHA-256:<br><code>f58f0e8fd509a3c2c67c9da06aa7f6e309cea31fe90bd65515d6717aa032f872</code> ts2068-fpga.fs (<a href="ts2068-fpga.fs.sha256">file</a>)<br><code>e0719444607a5b66275ffb8c7e55cca635442fa924eb7b9b0dc202c34a7f48d4</code> ts2068-card.zip (<a href="ts2068-card.zip.sha256">file</a>)<br>pico_bridge.uf2: <a href="pico_bridge.uf2.sha256">checksum file</a></p>
   <p><a href="https://github.com/nchiker/2068-Hardware-IDE/blob/main/docs/DEVELOPER_GUIDE.md"><b>Developer guide</b></a>: features and capabilities in detail.</p>
   <p class="fine">Older bitstreams (stock ROM inside the file): <a href="ts2068-fpga-5f6c272.fs" download>5f6c272</a>, <a href="ts2068-fpga-hdmi-976c8e2.fs" download>976c8e2</a>, <a href="ts2068-fpga-e66fb49.fs" download>e66fb49</a>.</p>
-  <div class="callout"><b>Which build this is:</b> commit <code>fb20f13</code> (2026-12-27). It has file transfer from the PC, picture modes 5 and 6, the newer boot menu (the Setup page on <span class="kbd">S</span>, build date, card and network status) and the network part. <b>The network does not connect to anything real:</b> it has passed on the board only with a pretend helper, and the Pico file here is the keyboard firmware alone, so the menu shows the network as off. A real network needs a Pico 2 W and is not built. Saving on the Setup page has never been tried on a real card.</div>
+  <div class="callout"><b>Which build this is:</b> published 2026-12-28; bitstream from commit <code>c16f28e</code>, card files from <code>0a039f2</code>. New since the last download: the RAM disk <code>m:</code>, the sprite overlap answer (<code>HIT</code>), stock <code>PRINT</code> and <code>PLOT</code> in picture modes 1 and 2 (not 3 to 6), a fix for lost video memory writes, a fix for sprite loops that showed nothing, and LeapNext’s <code>RAM DISK</code> and <code>OK</code> replies. <b>The network does not connect to anything real:</b> it has passed on the board only with a pretend helper, and the Pico file here is the keyboard firmware alone, so the menu shows the network as off. A real network needs a Pico 2 W and is not built. Saving on the Setup page has never been tried on a real card.</div>
+  <div class="callout"><b>What was tried on the board:</b> this bitstream passed two check programs, run by the owner with the monitor (2026-12-27), with an earlier LeapNext and before the sprite fix. The LeapNext build in this card passed a typed test of its replies on a board (2026-12-28). <b>Not tried on the board:</b> the sprite fix, the check programs with this LeapNext build, and this card zip unzipped onto a card as a whole. Nothing here has been tried on a Raspberry Pi 400.</div>
   <div class="callout">These are for the Tang Nano 20K, not for the Raspberry Pi 400. The browser lab and the Pi 400 card are on the <a href="../">front page</a>.</div>
 </div></section>
 
@@ -173,7 +174,10 @@ ul.tight li { margin: 4px 0; }
   <ul class="tight">
     <li>The stock 2068 at 1×. At 2×, 4× and 8×: the same results, and the processor may wait for memory.</li>
     <li>SCLD 2 picture modes 1 to 6, up to 512 × 384, with the drawing engine, <code>FILL</code> and <code>CIRCLE</code> commands, sprites, screen windows, a second picture and smooth scrolling.</li>
+    <li>In picture modes 1 and 2, stock BASIC’s <code>PRINT</code> and <code>PLOT</code> show (not in modes 3 to 6).</li>
+    <li>Sprite overlap (<code>HIT</code>).</li>
     <li>Up to 1,792K of added memory, with DMA.</li>
+    <li>A RAM disk, <code>m:</code>, emptied at power-off.</li>
     <li>A second sound chip and extra keys.</li>
     <li>From the SD card: the ROMs, a menu of ROM sets, tapes, cartridges (<code>.DCK</code>) and files (<code>c:</code>).</li>
     <li>Picture and sound over HDMI: 640 × 480 at 60.11 Hz (not a standard timing), sound at 44.1 kHz.</li>
@@ -279,7 +283,7 @@ node tools/fpga-send.mjs NAME.TXT --to ROMS/MYSET</code></pre>
   <p>You need git, Node.js (no npm packages), <a href="https://github.com/z00m128/sjasmplus">sjasmplus</a> (1.23.1) on your <code>PATH</code>, and <code>patch</code>.</p>
 <pre><code>git clone https://github.com/nchiker/2068-Hardware-IDE.git
 cd 2068-Hardware-IDE
-git checkout fb20f13</code></pre>
+git checkout 0a039f2    # the card files; for the bitstream: git checkout c16f28e</code></pre>
 
   <h3>SD card</h3>
 <pre><code>node tools/fpga-card.mjs DIR</code></pre>
@@ -309,7 +313,7 @@ arduino-cli compile -b rp2040:rp2040:rpipico:usbstack=tinyusb_host --output-dir 
 <section><div class="wrap">
   <h2>Licences</h2>
   <ul>
-    <li><b>Bitstream</b> (<code>ts2068-fpga.fs</code>): built from <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/fb20f13">this repository at commit fb20f13</a>, which is its full source. The combined design is <b>GPL-3.0</b>, because of JT49. Our own code is MIT; see <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/fb20f13/LICENSE">LICENSE</a> and <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/fb20f13/CREDITS.md">CREDITS.md</a>. It holds no Timex ROM.</li>
+    <li><b>Bitstream</b> (<code>ts2068-fpga.fs</code>): built from <a href="https://github.com/nchiker/2068-Hardware-IDE/tree/c16f28e">this repository at commit c16f28e</a>, which is its full source. The combined design is <b>GPL-3.0</b>, because of JT49. Our own code is MIT; see <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/c16f28e/LICENSE">LICENSE</a> and <a href="https://github.com/nchiker/2068-Hardware-IDE/blob/c16f28e/CREDITS.md">CREDITS.md</a>. It holds no Timex ROM.</li>
     <li><b>T80</b> (Z80 core, Daniel Wallner; later headers by Sorgelig): BSD-style notice, reproduced in <a href="LICENSE-T80.txt">LICENSE-T80.txt</a>.</li>
     <li><b>JT49</b> (AY sound chip, Jose Tejada): GPL-3.0-or-later, in <a href="LICENSE-JT49-GPL-3.0.txt">LICENSE-JT49-GPL-3.0.txt</a>. Source: <a href="https://github.com/jotego/jt49">jotego/jt49</a>, with our patches in <code>fpga/vendor/jt49/patches/</code>.</li>
     <li><b>The card zip</b> holds the stock TS2068 ROM and Leap V2 (MIT, its licence in <code>ROMS/LEAPV2/LICENSE.TXT</code>) and LeapNext (MIT, <code>ROMS/LEAPNEXT/LICENSE.TXT</code>), as the web lab publishes them (<a href="../lab/roms/README.md">roms/README.md</a>). The stock ROM is Timex’s, with Sinclair and Amstrad code in it, and is not under the MIT licence; Amstrad “have kindly given their permission for the redistribution of their copyrighted material but retain that copyright”.</li>

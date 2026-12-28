@@ -19,7 +19,7 @@ Details and figures: the top of `docs/STATUS.md`. To carry on the work: `docs/HA
 - Saving on the new menu's Setup page: never tried on a real card. (The owner has seen the final menu from the board's flash.)
 
 ## Public download
-Commit `fb20f13` (2026-12-27): with the newer boot menu and network E3 (pretend helper only; no real connections; the Pico file is keyboard only).
+Published 2026-12-28: bitstream of `c16f28e` (the one in flash), card files of `0a039f2` with LeapNext `6391bcb1effc`. Not tried on the board: the sprite-loop fix, the check programs with this LeapNext, the card zip as a whole. Network: pretend helper only; the Pico file is keyboard only.
 
 ## Left, in order (`docs/HANDOFF_FPGA_NEXT.md`)
 1. RAM disk `m:`: done; passed on the release build (a LeapNext program saved on `m:` and loaded passed by hand, the owner, 2026-12-27, relayed by the LeapNext session).
@@ -27,8 +27,7 @@ Commit `fb20f13` (2026-12-27): with the newer boot menu and network E3 (pretend 
 3. BASIC's `PRINT` and `PLOT` in the new modes (the stock-screen link): modes 1 and 2 in flash, passed on the release build (the owner, 2026-12-27); left: the video ROM for modes 3-6.
 4. Network E4 and E5 (need a Pico 2 W).
 
-Also: a write to video memory during a `FILL` can still be painted over (`docs/ACCURACY.md` SC3, meant so); the carrier board needs its own build. The public download has none of the work after `fb20f13`.
-
+Also: a write to video memory during a `FILL` can still be painted over (`docs/ACCURACY.md` SC3, meant so); the carrier board needs its own build.
 ## Size
 Last release build (SC3): 0 timing violations, 0.862 ns setup slack (figures: `fpga/DECISIONS.md` F-234).
 
