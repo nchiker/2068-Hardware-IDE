@@ -27,7 +27,7 @@ It starts several ROMs from a menu:
 2. `ts2068-card.zip`. Unzip it to the top of the card. It has the ROM sets, LeapNext included, the demo tapes `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`, the test cartridge, and `SPEED.TXT` for CLASSIC + * COMMANDS and LeapNext. All the card's files are listed in 7.4.
 3. `pico_bridge.uf2`, the keyboard firmware.
 
-**The download** (the second of 2026-12-28) has the bitstream of commit `f1877c5` and the card files of `960c481`. It has the newer menu (2.2, 2.3), the RAM disk `m:` (a re-save is now safe against a reset), the sprite overlap answer `$84` (`HIT`), stock `PRINT` and `PLOT` in picture modes 1 to 6 (stretched in modes 3-6) with the view scale register `$5A`, smaller use of the chip with no change in behaviour, a fix for lost video memory writes, a fix for sprite loops that showed nothing, LeapNext's `RAM DISK` and `OK` replies, and the network part. **Nothing has been run on this release bitstream** (it was written to a board's flash and verified). A test build of the same source passed the Classic+* check program, modes 3-6 included, with the picture memory read back and no one at the monitor. **Not tried:** modes 3-6 on a monitor, the tape player since it was changed, the new storage program's re-save on a board, LeapNext with this bitstream, the sprite-loop fix on a board, this card zip on a fresh card. Nothing has been tried on a Pi 400. Real network connections are not there yet: the network has passed on the board only with a pretend helper on the Pico, `pico_bridge.uf2` is the keyboard firmware alone (the menu shows the network as off), and a real network needs a Pico 2 W, not built. Saving on the Setup page has never been tried on a real card.
+**The download** (the second of 2026-12-28) has the bitstream of commit `f1877c5` and the card files of `960c481`. It has the newer menu (2.2, 2.3), the RAM disk `m:` (a re-save is now safe against a reset), the sprite overlap answer `$84` (`HIT`), stock `PRINT` and `PLOT` in picture modes 1 to 6 (stretched in modes 3-6) with the view scale register `$5A`, smaller use of the chip with no change in behaviour, a fix for lost video memory writes, a fix for sprite loops that showed nothing, LeapNext's `RAM DISK` and `OK` replies, and the network part. On this release bitstream the owner ran the check program (modes 3-6 seen on a monitor) and loaded a tape. A test build of the same source passed the Classic+* check program, modes 3-6 included, with the picture memory read back and no one at the monitor. **Not tried:** the new storage program's re-save on a board, LeapNext with this bitstream, the sprite-loop fix on a board, this card zip on a fresh card. Nothing has been tried on a Pi 400. Real network connections are not there yet: the network has passed on the board only with a pretend helper on the Pico, `pico_bridge.uf2` is the keyboard firmware alone (the menu shows the network as off), and a real network needs a Pico 2 W, not built. Saving on the Setup page has never been tried on a real card.
 
 With these, do 2.1, load the bitstream (`openFPGALoader -b tangnano20k ts2068-fpga.fs`), then 2.4. Sections 2.2 and 2.3 build the card and bitstream yourself.
 
@@ -178,7 +178,7 @@ Punctuation keys type their symbol (`*` is Shift+8). The layout is US. On the st
 | files sent from the PC (7.8) | |
 | network, with a pretend helper on the Pico (firmware not in the download) | |
 
-The first column was tried with earlier builds. In the download's build, `PRINT` and `PLOT` in modes 3-6 have passed only on a test build (picture memory read back, not seen on a monitor), and nothing has been run on the release build itself.
+The first column was tried with earlier builds. In the download's build, `PRINT` and `PLOT` in modes 3-6 passed the owner's check at the monitor.
 
 The stock AY chip (`SOUND`) has no recorded check of its own.
 
@@ -289,7 +289,7 @@ Demo: `chips.tap`.
 
 Everything here is the SCLD 2, a second video chip with its own 512K of video memory. The ROM sets that can use it are CLASSIC + * COMMANDS and LeapNext. The stock picture and its modes (port `$FF`: second screen, hi-colour, 512 wide) work as on a 2068 in every set.
 
-**Important on the board:** the chip copies the stock screen into the picture, so BASIC's `PRINT`, `PLOT`, `DRAW` and `LIST` show. In modes 3-6 the stock 32-column text and 256 x 176 drawing are stretched over the whole picture (`PLOT` past 255, 175 gives report B); the lab differs there (it has a video ROM with 64 columns). The published download does this too; modes 3-6 have passed on a test build of its source (picture memory read back) and have not been seen on a monitor. LeapNext draws its own text through the chip and is not affected.
+**Important on the board:** the chip copies the stock screen into the picture, so BASIC's `PRINT`, `PLOT`, `DRAW` and `LIST` show. In modes 3-6 the stock 32-column text and 256 x 176 drawing are stretched over the whole picture (`PLOT` past 255, 175 gives report B); the lab differs there (it has a video ROM with 64 columns). The published download does this too; modes 3-6 passed the check at the monitor. LeapNext draws its own text through the chip and is not affected.
 
 ### 5.1 Modes and pictures
 
@@ -761,7 +761,7 @@ All the files a set can have:
 
 ### 7.5 Tapes from the card
 
-Press `T` in the menu, pick a tape, start Classic or Classic + * commands, then type `LOAD ""` (keys `J`, `"`, `"`, ENTER). The tape plays by itself, with sound. LeapNext does not load tapes. A tape may be up to 1 MB. A tape and a cartridge take each other out. Never tried on a board in this form.
+Press `T` in the menu, pick a tape, start Classic or Classic + * commands, then type `LOAD ""` (keys `J`, `"`, `"`, ENTER). The tape plays by itself, with sound. LeapNext does not load tapes. A tape may be up to 1 MB. A tape and a cartridge take each other out. Loading a tape this way works on the board.
 
 Demos for Classic+*: `gateway.tap` (ports, registers, `*` words), `memory.tap`, `speed.tap`, `chips.tap` and the `scld2-*.tap` of 5.7.
 

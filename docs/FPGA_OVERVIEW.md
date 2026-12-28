@@ -11,13 +11,13 @@ This section is current; the sections below it were written as the work went and
 
 The newest of these passed the owner's check programs on the board on 2026-12-27 (`docs/OWNER_CHECK.md`), on the release build in flash, which also has a fix for lost video memory writes. The first download of 2026-12-28 had that bitstream; the current one is newer (below).
 
-**In the source, not yet tried on the board:** tapes picked from the card menu. The newest boot menu (with the Setup page) is in the board's flash and the owner has seen it; saving on Setup has never been tried on a real card.
+**Tapes picked from the card menu** work on the board (owner, 2026-12-28). The newest boot menu (with the Setup page) is in the board's flash and the owner has seen it; saving on Setup has never been tried on a real card.
 
-**In the flash and the public download, passed on a test build only:** stock `PRINT` and `PLOT` in modes 3-6, stretched (F-236; picture memory read back, not seen on a monitor). **Not built:** the screen ROM for modes 3-6, a real network (needs a Pico 2 W). The string drawing command stays lab only.
+**In the flash and the public download:** stock `PRINT` and `PLOT` in modes 3-6, stretched (F-236; the owner passed check 13 at the monitor on 2026-12-28), and a tape from the `T` menu loads. **Not built:** the screen ROM for modes 3-6, a real network (needs a Pico 2 W). The string drawing command stays lab only.
 
 **Last release build** (F-236; in the board's flash, nothing run on it): no timing violations, setup slack 1.034 ns.
 
-**Public download:** the second of 2026-12-28: bitstream of commit `f1877c5`, card files of `960c481`. It has the RAM disk `m:`, sprite overlap (`HIT`), stock `PRINT` and `PLOT` in modes 1 to 6 (stretched in 3-6), `$5A`, the chip space trims, the lost-video-write and sprite-loop fixes, LeapNext's `RAM DISK` and `OK` replies, file transfer, the newer boot menu and the network part, which has only been tried with a pretend helper (no real connections yet). Nothing has been run on this release build; modes 3-6 have not been seen on a monitor. Not tried on a Pi 400.
+**Public download:** the second of 2026-12-28: bitstream of commit `f1877c5`, card files of `960c481`. It has the RAM disk `m:`, sprite overlap (`HIT`), stock `PRINT` and `PLOT` in modes 1 to 6 (stretched in 3-6), `$5A`, the chip space trims, the lost-video-write and sprite-loop fixes, LeapNext's `RAM DISK` and `OK` replies, file transfer, the newer boot menu and the network part, which has only been tried with a pretend helper (no real connections yet). The owner ran the check program and loaded a tape on this release build (2026-12-28). Not tried on a Pi 400.
 
 ## What we are trying to do
 The TS2068 Hardware Lab is a browser simulator of a stock TS2068 plus invented extras (faster CPU, more memory, a
