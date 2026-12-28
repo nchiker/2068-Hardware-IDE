@@ -36,7 +36,7 @@ It starts by itself. Checks: speed, mode 1 drawing, mode 2 drawing, sprites, ove
 RAM disk `m:`, `m:` after `NEW` (it asks you to type `NEW` and `LOAD "c:check"` again), two card files at once, card out
 and in, new keys (USB keyboard), modes 3 to 6.
 
-Check 13, modes 3 to 6, needs a bitstream with F-236 (in flash since 2026-12-28; not in the public download). For each of modes 3, 4, 5
+Check 13, modes 3 to 6, needs a bitstream with F-236 (in flash and in the public download since 2026-12-28). For each of modes 3, 4, 5
 and 6 it draws the mode 1 picture with stock `PRINT`, `PLOT`, `DRAW` and `CIRCLE` (the picture memory's three probe dots
 are checked by the program), scrolls a listing, then `CLS` and a `FLASH BRIGHT` line; in mode 6 it shows a small view, moves
 it and grows it back; then `*mode 0`. At the monitor: the text and drawing fill the picture, right colours, no missing

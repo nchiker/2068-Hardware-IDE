@@ -27,7 +27,7 @@ It starts several ROMs from a menu:
 2. `ts2068-card.zip`. Unzip it to the top of the card. It has the ROM sets, LeapNext included, the demo tapes `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`, the test cartridge, and `SPEED.TXT` for CLASSIC + * COMMANDS and LeapNext. All the card's files are listed in 7.4.
 3. `pico_bridge.uf2`, the keyboard firmware.
 
-**The download** (published 2026-12-28) has the bitstream of commit `c16f28e` and the card files of `0a039f2`. It has the newer menu (2.2, 2.3), the RAM disk `m:`, the sprite overlap answer `$84` (`HIT`), stock `PRINT` and `PLOT` in modes 1 and 2 (not 3-6), a fix for lost video memory writes, a fix for sprite loops that showed nothing, LeapNext's `RAM DISK` and `OK` replies, and the network part. The bitstream passed the owner's two check programs on the board (2026-12-27), with an earlier LeapNext and before the sprite fix; LeapNext's replies passed a typed test on a board (2026-12-28). The sprite fix and this card zip as a whole have not been tried on a board. Nothing has been tried on a Pi 400. Real network connections are not there yet: the network has passed on the board only with a pretend helper on the Pico, `pico_bridge.uf2` is the keyboard firmware alone (the menu shows the network as off), and a real network needs a Pico 2 W, not built. Saving on the Setup page has never been tried on a real card.
+**The download** (the second of 2026-12-28) has the bitstream of commit `f1877c5` and the card files of `960c481`. It has the newer menu (2.2, 2.3), the RAM disk `m:` (a re-save is now safe against a reset), the sprite overlap answer `$84` (`HIT`), stock `PRINT` and `PLOT` in picture modes 1 to 6 (stretched in modes 3-6) with the view scale register `$5A`, smaller use of the chip with no change in behaviour, a fix for lost video memory writes, a fix for sprite loops that showed nothing, LeapNext's `RAM DISK` and `OK` replies, and the network part. **Nothing has been run on this release bitstream** (it was written to a board's flash and verified). A test build of the same source passed the Classic+* check program, modes 3-6 included, with the picture memory read back and no one at the monitor. **Not tried:** modes 3-6 on a monitor, the tape player since it was changed, the new storage program's re-save on a board, LeapNext with this bitstream, the sprite-loop fix on a board, this card zip on a fresh card. Nothing has been tried on a Pi 400. Real network connections are not there yet: the network has passed on the board only with a pretend helper on the Pico, `pico_bridge.uf2` is the keyboard firmware alone (the menu shows the network as off), and a real network needs a Pico 2 W, not built. Saving on the Setup page has never been tried on a real card.
 
 With these, do 2.1, load the bitstream (`openFPGALoader -b tangnano20k ts2068-fpga.fs`), then 2.4. Sections 2.2 and 2.3 build the card and bitstream yourself.
 
@@ -178,6 +178,8 @@ Punctuation keys type their symbol (`*` is Shift+8). The layout is US. On the st
 | files sent from the PC (7.8) | |
 | network, with a pretend helper on the Pico (firmware not in the download) | |
 
+The first column was tried with earlier builds. In the download's build, `PRINT` and `PLOT` in modes 3-6 have passed only on a test build (picture memory read back, not seen on a monitor), and nothing has been run on the release build itself.
+
 The stock AY chip (`SOUND`) has no recorded check of its own.
 
 ### 4.2 Registers
@@ -287,7 +289,7 @@ Demo: `chips.tap`.
 
 Everything here is the SCLD 2, a second video chip with its own 512K of video memory. The ROM sets that can use it are CLASSIC + * COMMANDS and LeapNext. The stock picture and its modes (port `$FF`: second screen, hi-colour, 512 wide) work as on a 2068 in every set.
 
-**Important on the board:** the chip copies the stock screen into the picture, so BASIC's `PRINT`, `PLOT`, `DRAW` and `LIST` show. In modes 3-6 the stock 32-column text and 256 x 176 drawing are stretched over the whole picture (`PLOT` past 255, 175 gives report B); the lab differs there (it has a video ROM with 64 columns). **The published download does this in modes 1 and 2 only:** with it, after `*mode 3` you cannot see what you type, so in Classic+* end a test program in modes 3-6 with `PAUSE 0: *mode 0`. The build with modes 3-6 has not been tried on a board. LeapNext draws its own text through the chip and is not affected.
+**Important on the board:** the chip copies the stock screen into the picture, so BASIC's `PRINT`, `PLOT`, `DRAW` and `LIST` show. In modes 3-6 the stock 32-column text and 256 x 176 drawing are stretched over the whole picture (`PLOT` past 255, 175 gives report B); the lab differs there (it has a video ROM with 64 columns). The published download does this too; modes 3-6 have passed on a test build of its source (picture memory read back) and have not been seen on a monitor. LeapNext draws its own text through the chip and is not affected.
 
 ### 5.1 Modes and pictures
 
@@ -820,7 +822,7 @@ These were not run for this guide.
 ## 9. Not in this build
 
 - Real network connections (`w:`, `n:`). The download has the machine's side; it has passed on the board only with a pretend helper in a Pico firmware built from source (2026-12-26; `fpga/PICO_BRIDGE.md`). A real network needs a Pico 2 W and is not built.
-- The link from the stock screen to the SCLD 2 in modes 3-6 (section 5; in the source, not in this download) and the video ROM for 64 columns (not built).
+- The video ROM for 64 columns in modes 3-6 (stock text there is 32 columns, stretched; section 5).
 - HOME cartridge pages.
 - A joystick.
 - A matrix or PS/2 keyboard for the new keys. The board has pins for a 2068 key matrix (rows 26,27,16,15,28,25,29,30; columns 73,74,80,85,77), never tried.

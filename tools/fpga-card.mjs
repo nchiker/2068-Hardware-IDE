@@ -15,7 +15,7 @@ import { readBas, basicTape } from '../demos/basic-tape.mjs';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const HOME_SIZE = 0x4000, EXROM_SIZE = 0x2000, BANK = 0x2000, MAX_BANKS = 228;
 export const DEFAULT_LEAPNEXT = homedir() + '/Projects/LeapNext/out/build';
-// LeapNext's NEEDS.TXT. AY2 and KEYS2 are left out: LeapNext says both are optional. SCLD2: picture modes 5 and 6 and DMA to video memory are built (R3b); $84 (HIT) and the screen link for modes 1 and 2 are built too.
+// LeapNext's NEEDS.TXT. AY2 and KEYS2 are left out: LeapNext says both are optional. SCLD2: picture modes 5 and 6 and DMA to video memory are built (R3b); $84 (HIT) and the screen link for modes 1 to 6 are built too.
 export const LEAPNEXT_NEEDS = 'COMMANDS 512K SCLD2 DMA SPEED STORAGE\n';
 const rom = (f) => readFileSync(ROOT + 'roms/' + f);
 

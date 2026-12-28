@@ -4,12 +4,12 @@ Read `CLAUDE.md` ("Settled for the FPGA": do not reopen), `docs/STATUS.md` and `
 The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 
 ## Where it stands
-- **Flash holds `out/board-session/watch2-release.fs`** (`c975f951…`, written and verified 2026-12-28): screen watch in modes 3-6 (F-236) and the chip trims (F-235); restore image `sc3-release.fs`. Passed on the debug build of the same source; nothing run on the release build itself. **Owner to look:** `LOAD "c:check"` check 13 at the monitor (colours, no stripes, `FLASH`, the small view in mode 6), and load a tape from the T menu. The public download does not have these.
+- **Flash holds `out/board-session/watch2-release.fs`** (`c975f951…`, written and verified 2026-12-28): screen watch in modes 3-6 (F-236) and the chip trims (F-235); restore image `sc3-release.fs`. Passed on the debug build of the same source; nothing run on the release build itself. **Owner to look:** `LOAD "c:check"` check 13 at the monitor (colours, no stripes, `FLASH`, the small view in mode 6), and load a tape from the T menu. The public download has these (published 2026-12-28).
 - **Done (passed on a debug build, in flash):** 1. RAM disk `m:`. 2. Sprite overlap `$84`. 3. The screen watch (stock `PRINT` and `PLOT` in modes 1 and 2), part 1 of item 3. SC3, the lost video write (F-234). Details: top of `docs/STATUS.md`.
-- **The public download has these** (published 2026-12-28): `sc3-release.fs`, and a card zip from `0a039f2` with LeapNext `6391bcb1effc`. Not tried on the board: the sprite-loop fix, the check programs with that LeapNext, the zip as a whole.
+- **The public download is the flash build** (the second publication of 2026-12-28): `watch2-release.fs`, and a card zip from `960c481` with the new `STORAGE.BIN` and LeapNext `6391bcb1effc`. Not tried: the release build itself, modes 3-6 on a monitor, the tape trim, the new `STORAGE.BIN` and the sprite-loop fix on the board, the zip on a fresh card.
 
 ## To pass to LeapNext when its session is open again
-`manual/leapnext.html` (built from LeapNext's `docs/MANUAL.md`) is out of date since the download of 2026-12-28 (`94f6e6f`): it says `HIT`, `m:` and `PLAY` need a newer build than the public one, that the download has LeapNext `925600560c4b`, and that faster scrolling with a window open and card pull-out are untried (both passed 2026-12-27). Line numbers: 106-119, 134-135, 715, 751, 824 of the built page. Also the trims row (F-235) in `docs/LEAPNEXT_CHANGES.md`: nothing changes for LeapNext, but not yet sent.
+`manual/leapnext.html` (built from LeapNext's `docs/MANUAL.md`) is out of date since the download of 2026-12-28 (`94f6e6f`): it says `HIT`, `m:` and `PLAY` need a newer build than the public one, that the download has LeapNext `925600560c4b`, and that faster scrolling with a window open and card pull-out are untried (both passed 2026-12-27). Since the second download of 2026-12-28 also: the public download shows stock `PRINT` and `PLOT` in modes 3-6 and has `$5A`. Line numbers: 106-119, 134-135, 715, 751, 824 of the built page. Also the trims row (F-235) in `docs/LEAPNEXT_CHANGES.md`: nothing changes for LeapNext, but not yet sent.
 
 ## The owner still has to check by eye
 **Passed, owner at the board (2026-12-27):** `LOAD "c:check"` (`docs/OWNER_CHECK.md`) on the flash release build: every Classic + \* check passed except card out and in, skipped (the owner cannot reach the card with the USB-C power cable plugged in). Program 2 (LeapNext, `c:checkln`) also passed, every check. Card out and in (check 11) passed too, the same day. Saving a LeapNext program on `m:` and loading it (by-hand item 6) passed too (the owner, by hand, 2026-12-27, relayed by the LeapNext session). Still to do: items 1-5 of the by-hand list in `docs/OWNER_CHECK.md`.
@@ -46,7 +46,7 @@ The previous handoff (2026-12-25) is in git history; its items 1-4 are done.
 - The owner has seen the final menu from the board's flash (2026-12-27).
 - **Saving on the Setup page has never been tried on a real card** (it writes `ROMS/DEFAULT.TXT`). Known limit: on a large
   FAT32 card with no settings file yet and no free-space hint, it may say the card is full; it then writes nothing.
-- The download of 2026-12-28 replaced the `fb20f13` one; the Pico file is unchanged (keyboard only; the network needs firmware built from source).
+- The downloads of 2026-12-28 replaced the `fb20f13` one; the Pico file is unchanged (keyboard only; the network needs firmware built from source).
 
 ## Smaller items
 - Never edit LeapNext from here.

@@ -11,8 +11,8 @@ The front page, with pictures of the demos, is <https://nchiker.github.io/2068-H
 
 The machine also runs on a Tang Nano 20K board with an SD card and a Raspberry Pi Pico for a USB keyboard.
 
-- **Downloads and setup steps:** <https://nchiker.github.io/2068-Hardware-IDE/fpga/> (the download of 2026-12-28
-  has the RAM disk `m:`, sprite overlap `HIT`, stock `PRINT` and `PLOT` in picture modes 1 and 2 and the newer boot menu; its network part has only been tried with a pretend helper, and no real network connections work yet)
+- **Downloads and setup steps:** <https://nchiker.github.io/2068-Hardware-IDE/fpga/> (the newer download of 2026-12-28
+  shows stock `PRINT` and `PLOT` in picture modes 1 to 6, stretched in modes 3-6, and has the RAM disk `m:` and sprite overlap `HIT`; nothing has been run on its release build; its network part has only been tried with a pretend helper, and no real network connections work yet)
 - **Features in detail, what has been tried on a board and what has not:** [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)
 - **Sources:** `fpga/`. LeapNext, its BASIC, is at <https://github.com/nchiker/LeapNext>.
 - **Demos for the board:** [AFTERGLOW](demos/wow/README.md) and [LEAPSHOW](demos/leapnext-show/README.md).
