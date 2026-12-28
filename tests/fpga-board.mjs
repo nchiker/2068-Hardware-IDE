@@ -15,7 +15,7 @@
 // independent clocks; the frame CRC in 'video'. Planted: a clock check with the upper limit 28.3 MHz.
 // tape (Verilator): a TAP sent as developer frames (57 AB 82 n data sum) through ts_uart_rx and ts_keyframe into ts_tape and the SDRAM port with the chip model, read back through the second user; LEN and SUM; a bad sum counted and the
 // resend; 66,000 bytes through the serial pin (the UART divisor shortened) with LEN and SUM. tapeplay: ts_tape's EAR edges for a header and a data block (31.9 million T-states) against the simulator's player (core/tsrun/tape.js), every edge within
-// 1 T-state, the pauses, stop and play again. Planted: the pause shortened by 1,000 T-states.
+// 1 T-state, the pauses, stop and play again. Planted: the pause shortened by 1,000 T-states. tapeplay also plays a tape of exactly 1 MB to its end (tape1m_bench.cpp).
 // carrier (Verilator): the friend's carrier board's top (carrier_top.v): lint around ts_top, and a simulation around a stand-in of a key frame on pin 42 and the reset button on pin 73.
 // gen (Node only, a few seconds): the generated tables of part 0. The ROM hex reads back to the files byte for byte; every key-table entry equals the simulator's chord for that key and shift
 // (the generator drives createPcKeyboard; this test builds its reference from the exported maps, a second route to the same chords) and 22 entries written out by hand agree; the palette equals
@@ -940,6 +940,12 @@ if (part === 'tape' || part === 'tapeplay' || part === 'tapeauto') {
   let nrun = 0; const bench = (exe, lines, args = []) => { const n = ++nrun, f = RUN + 'tape-' + n + '.script'; writeFileSync(f, lines.join('\n') + '\n'); const r = spawnSync(exe, [f, ...args], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
     const q = []; let rb = null; for (const l of r.stdout.split('\n')) { if (l.startsWith('Q ')) { const o = {}; for (const w of l.slice(2).split(' ')) { const [k, v] = w.split('='); o[k] = Number(v); } q.push(o); } else if (l.startsWith('R ')) rb = l.slice(2).trim().split(' ').map((h) => parseInt(h, 16)); }
     return { status: r.status, q, rb, out: r.stdout }; };
+  if (part === 'tapeplay') {
+    // a tape of exactly 1 MB, the player's limit, to its end (fpga/sim/board/tape1m_bench.cpp: the player alone, its timer hurried)
+    const big = await buildBoardBench({ name: 'tape-1m', top: 'ts_tape', prefix: 'Vtape1m', files: ['fpga/rtl/board/ts_tape.v'], cpp: 'fpga/sim/board/tape1m_bench.cpp', args: ['-Wno-WIDTH', '--public-flat-rw'] });
+    const r = spawnSync(big.exe, [], { cwd: ROOT, encoding: 'utf8' });
+    if (r.status !== 0) fail('1 MB tape: ' + (r.stdout || '') + (r.stderr || '')); else console.log(r.stdout.trim());
+  }
   if (part === 'tape') {
     const bsd = await mk('tape-sdram', ['-GSDRAM=1']), bbig = await mk('tape-big', ['-GSDRAM=0', '-GDIV=20']);
     console.log('tape benches ' + ([bsd, bbig].some((x) => x.built) ? 'built' : 'up to date') + ' in ' + Math.round((Date.now() - tb) / 1000) + ' s (not counted below)');

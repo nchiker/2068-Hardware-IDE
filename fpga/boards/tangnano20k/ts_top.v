@@ -195,16 +195,9 @@ module ts_top(input clk27, input clk_ms,
   // LEAN: no tape player (an SD card plays tapes): its bytes are taken and dropped, EAR stays 0, the memory port's second user is idle
   assign t_req = 1'b0; assign t_we = 1'b0; assign t_addr = 21'd0; assign t_wdata = 8'd0; assign ear = 1'b0; assign tape_len = 22'd0; assign tape_sum = 16'd0; assign tape_playing = 1'b0; assign tape_in = 1'b0; assign tape_ready = 1'b1;
 `else
-`ifdef RELEASE
-  // the release build fills the tape from the SD card (ld); the developer frames' inputs are held in preserved registers
-  (* syn_preserve = 1 *) reg th_clr = 1'b0, th_play = 1'b0, th_stop = 1'b0, th_valid = 1'b0; (* syn_preserve = 1 *) reg [7:0] th_byte = 8'd0;
-  always @(posedge clk_mach) begin th_clr <= dev_clr; th_play <= dev_play; th_stop <= dev_stop; th_valid <= tape_valid; th_byte <= tape_byte; end
-`else
-  wire th_clr = dev_clr, th_play = dev_play, th_stop = dev_stop, th_valid = tape_valid; wire [7:0] th_byte = tape_byte;
-`endif
   // RS (F-172): the card's tape starts by itself. Stock's EXROM is the built-in one, or the one in bank 2 that the boot program found to be stock's (ex_std)
   wire tape_std = ex_sd ? ex_std : (`TS_ROM_BRAM != 0);
-  ts_tape #(.SERIAL(`TS_REL ? 0 : 1)) u_tape(.ld(tape_ld), .ld_len(tape_ld_len), .stock(tape_std), .fetch_go(fetch_go), .ex0(f4_o[0] && ff_o[7]), .io_rd(io_rd_take), .io_a(a_o), .tape_in(tape_in), .clk(clk_mach), .mrst(mrst), .ev_clr(th_clr), .ev_play(th_play), .ev_stop(th_stop), .tape_valid(th_valid), .tape_byte(th_byte), .tape_ready(tape_ready),
+  ts_tape #(.SERIAL(`TS_REL ? 0 : 1)) u_tape(.ld(tape_ld), .ld_len(tape_ld_len), .stock(tape_std), .fetch_go(fetch_go), .ex0(f4_o[0] && ff_o[7]), .io_rd(io_rd_take), .io_a(a_o), .tape_in(tape_in), .clk(clk_mach), .mrst(mrst), .ev_clr(dev_clr), .ev_play(dev_play), .ev_stop(dev_stop), .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(tape_ready),
     .t_req(t_req), .t_we(t_we), .t_addr(t_addr), .t_wdata(t_wdata), .t_done(t_done), .t_q(t_q), .ear(ear), .len(tape_len), .sum(tape_sum), .playing(tape_playing));
 `endif
   ts_board_mem #(.TOP(TOP), .ROM_BRAM(`TS_ROM_BRAM)) mem(.vw_hold(vw_hold), .vw_wait(vw_wait), .vw_want(vw_want), .clk_mach(clk_mach), .clk_sd(clk_sd), .rst_sd_n(rst_sd_n), .mrst(mrst), .ph(ph), .eff(spd_eff), .rslot_ev(rslot_ev), .hold_run(hold_run), .sc_hold(sc_hold), .dma_go(dma_go), .mv_busy(mv_busy), .rd_wait(mw_rd), .wr_wait(mw_wr), .ext_addr(ext_addr), .ext_rd(ext_rd), .ext_wr(ext_wr), .ext_wdata(ext_wdata), .ext_rdata(ext_rdata), .ext_fq(ext_fq), .ext_fsel(ext_fsel),

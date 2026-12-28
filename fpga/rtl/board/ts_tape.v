@@ -22,7 +22,7 @@ module ts_tape #(parameter PAUSE = 3524472, SERIAL = 1)(
   output ear, output reg [21:0] len, output reg [15:0] sum, output reg playing);
   localparam [21:0] FULL = 22'h100000;          // 1 MB: the SCLD 2's video memory starts at 1 MB of the same SDRAM bank (F-141)
   // ---- the second user: one job at a time
-  reg jbusy = 1'b0, jwr = 1'b0, dprev = 1'b0; reg rd_go = 1'b0; reg [20:0] rd_addr = 21'd0; reg rd_ack = 1'b0; reg [7:0] rd_data = 8'd0;
+  reg jbusy = 1'b0, jwr = 1'b0, dprev = 1'b0; reg rd_go = 1'b0; reg rd_ack = 1'b0; reg [7:0] rd_data = 8'd0;
   reg wbusy = 1'b0; reg [7:0] wbyte = 8'd0; reg [20:0] waddr = 21'd0; reg wr_issued = 1'b0;
   assign tape_ready = SERIAL == 0 || !wbusy;           // bytes past FULL are taken and dropped, so the frame parser never stalls on a full tape
   assign tape_in = (len != 22'd0);
@@ -32,14 +32,16 @@ module ts_tape #(parameter PAUSE = 3524472, SERIAL = 1)(
   reg std_fetch = 1'b0; always @(posedge clk) std_fetch <= fetch_go && ex0 && io_a == 16'h00FF;      // stock's R_TAPE, 4 bytes in: every tape load passes it, a file load (the tape door) never does
   // ---- the generator (one interval ahead) and the timer
   localparam [2:0] P_PILOT = 3'd0, P_S1 = 3'd1, P_S2 = 3'd2, P_DATA = 3'd3, P_TAIL = 3'd4, P_PAUSE = 3'd5, P_NEXT = 3'd6;
-  localparam [3:0] GS_IDLE = 4'd0, GS_RUN = 4'd1, GS_PF = 4'd2, GS_PFW = 4'd3, GS_EMIT = 4'd4, GS_H0W = 4'd6, GS_H1W = 4'd8, GS_H2W = 4'd10, GS_HF = 4'd11;
+  localparam [3:0] GS_IDLE = 4'd0, GS_RUN = 4'd1, GS_PFW = 4'd3, GS_EMIT = 4'd4, GS_H0W = 4'd6, GS_H1W = 4'd8, GS_H2W = 4'd10, GS_HF = 4'd11;
   reg [2:0] gp = P_NEXT; reg [3:0] gs = GS_IDLE;
-  reg [21:0] blkstart = 22'd0, nbs = 22'd0, rp = 22'd0; reg [15:0] bl = 16'd0, nn = 16'd0; reg [7:0] cur = 8'd0, nxt = 8'd0, flag = 8'd0; reg [2:0] bi = 3'd0; reg half = 1'b0; reg [13:0] gcnt = 14'd0;
+  // one read pointer p (the address of every read; one adder: +1 after a byte, + n for the block's end). A block's data is read through, so after it p is at the next block's start. hstart is the
+  // start of the block whose head is being read, blkstart that of the block the player would start again at. Positions are 21 bits: a tape of exactly 1 MB is allowed.
+  reg [20:0] p = 21'd0, hstart = 21'd0, blkstart = 21'd0; reg [15:0] bl = 16'd0, nn = 16'd0; reg [7:0] cur = 8'd0, nxt = 8'd0; reg [2:0] bi = 3'd0; reg half = 1'b0; reg [13:0] gcnt = 14'd0;
   reg [21:0] nd = 22'd1; reg nsil = 1'b0, nfin = 1'b0, ndv = 1'b0, pf = 1'b0, starting = 1'b0;
   reg [21:0] tt = 22'd1; reg ld_sil = 1'b0; reg lvl = 1'b0; reg [2:0] sub = 3'd0;
   initial begin t_req = 1'b0; t_we = 1'b0; t_addr = 21'd0; t_wdata = 8'd0; len = 22'd0; sum = 16'd0; playing = 1'b0; end
   assign ear = playing ? lvl : 1'b1;
-  wire [21:0] pos_end = nbs + 22'd2 + {6'd0, nn};
+  wire [20:0] padd = p + (gs == GS_HF ? {5'd0, nn} : 21'd1);
   wire stop = ev_stop || mrst || ev_clr || ld;
   wire rew = mrst || ev_clr || ld;                     // back to the first block
 `ifdef PLANT_ANYEX
@@ -62,7 +64,7 @@ module ts_tape #(parameter PAUSE = 3524472, SERIAL = 1)(
     if (mrst) begin nwin <= 3'd0; nrow <= 6'd0; other_go <= 1'b0; end
     if (!jbusy) begin
       dprev <= t_done;
-      if (rd_go) begin t_we <= 1'b0; t_addr <= rd_addr; t_req <= 1'b1; jbusy <= 1'b1; jwr <= 1'b0; rd_go <= 1'b0; end
+      if (rd_go) begin t_we <= 1'b0; t_addr <= p; t_req <= 1'b1; jbusy <= 1'b1; jwr <= 1'b0; rd_go <= 1'b0; end
       else if (wbusy && !wr_issued) begin t_we <= 1'b1; t_addr <= waddr; t_wdata <= wbyte; t_req <= 1'b1; jbusy <= 1'b1; jwr <= 1'b1; wr_issued <= 1'b1; end
     end else if (t_done != dprev) begin
       jbusy <= 1'b0; dprev <= t_done;
@@ -73,7 +75,7 @@ module ts_tape #(parameter PAUSE = 3524472, SERIAL = 1)(
     if (ev_clr) begin len <= 22'd0; sum <= 16'd0; end
     if (ld) begin len <= ld_len > FULL ? FULL : ld_len; sum <= 16'd0; end
     if (stop) begin
-      playing <= 1'b0; starting <= 1'b0; gs <= GS_IDLE; ndv <= 1'b0; auto_p <= 1'b0; nbs <= rew ? 22'd0 : blkstart; if (rew) blkstart <= 22'd0;
+      playing <= 1'b0; starting <= 1'b0; gs <= GS_IDLE; ndv <= 1'b0; auto_p <= 1'b0; rd_go <= 1'b0; p <= rew ? 21'd0 : blkstart; if (rew) blkstart <= 21'd0;
     end else begin
       if ((ev_play || auto_ev) && can_start) begin starting <= 1'b1; auto_p <= !ev_play; gp <= P_NEXT; ndv <= 1'b0; gs <= GS_RUN; end
       // the timer: a T-state is 8 clocks
@@ -82,13 +84,13 @@ module ts_tape #(parameter PAUSE = 3524472, SERIAL = 1)(
         starting <= 1'b0; playing <= 1'b1; lvl <= 1'b0; sub <= 3'd0; tt <= nd; ld_sil <= nsil; ndv <= 1'b0; gs <= GS_RUN;
       end else if (playing && sub == 3'd7) begin
         if (tt != 22'd1) tt <= tt - 22'd1;
-        else if (ndv && nfin) begin playing <= 1'b0; ndv <= 1'b0; gs <= GS_IDLE; nbs <= 22'd0; blkstart <= 22'd0; end       // the end of the last pause: the tape is at its start again
+        else if (ndv && nfin) begin playing <= 1'b0; ndv <= 1'b0; gs <= GS_IDLE; p <= 21'd0; blkstart <= 21'd0; end       // the end of the last pause: the tape is at its start again
 `ifdef PLANT_NOLISTEN
         else if (ndv && 1'b0) begin                     // planted fault (bench only): the tape does not stop
 `else
         else if (ndv && ld_sil && auto_p && !listening) begin      // the end of a block's pause and nobody listens: stop; the generator has read the next block's head, so blkstart is its start
 `endif
-          playing <= 1'b0; ndv <= 1'b0; gs <= GS_IDLE; auto_p <= 1'b0; nbs <= blkstart;
+          playing <= 1'b0; ndv <= 1'b0; gs <= GS_IDLE; auto_p <= 1'b0; p <= blkstart;
         end else if (ndv) begin
           if (!ld_sil) lvl <= ~lvl;
           tt <= nd; ld_sil <= nsil; ndv <= 1'b0; gs <= GS_RUN;
@@ -104,7 +106,7 @@ module ts_tape #(parameter PAUSE = 3524472, SERIAL = 1)(
             P_S2: begin nd <= 22'd735; gp <= P_DATA; bi <= 3'd0; half <= 1'b0; gs <= GS_EMIT; end
             P_DATA: begin
               nd <= cur[7] ? 22'd1710 : 22'd855;
-              if (!half) begin half <= 1'b1; if (bi == 3'd0 && bl > 16'd1) begin rd_addr <= rp[20:0]; rp <= rp + 22'd1; gs <= GS_PF; end else gs <= GS_EMIT; end
+              if (!half) begin half <= 1'b1; if (bi == 3'd0 && bl > 16'd1) begin rd_go <= 1'b1; gs <= GS_PFW; end else gs <= GS_EMIT; end
               else begin
                 half <= 1'b0; bi <= bi + 3'd1; cur <= {cur[6:0], 1'b0}; gs <= GS_EMIT;
                 if (bi == 3'd7) begin if (bl == 16'd1) gp <= P_TAIL; else begin bl <= bl - 16'd1; cur <= nxt; end end
@@ -113,21 +115,19 @@ module ts_tape #(parameter PAUSE = 3524472, SERIAL = 1)(
             P_TAIL: begin nd <= 22'd3528; gp <= P_PAUSE; gs <= GS_EMIT; end
             P_PAUSE: begin nd <= PAUSE; nsil <= 1'b1; gp <= P_NEXT; gs <= GS_EMIT; end
             default: begin   // P_NEXT: the next block's header, or the end of the tape
-              if (nbs + 22'd2 >= len) begin nfin <= 1'b1; nd <= 22'd1; gs <= GS_EMIT; end
-              else begin rd_addr <= nbs[20:0]; rd_go <= 1'b1; gs <= GS_H0W; end
+              hstart <= p; rd_go <= 1'b1; gs <= GS_H0W;     // the length is read even at the end of the tape (two bytes past it at most); GS_HF sees the end
             end
           endcase
         end
-        GS_PF: begin rd_go <= 1'b1; gs <= GS_PFW; end
-        GS_PFW: if (rd_ack) begin nxt <= rd_data; gs <= GS_EMIT; end
-        GS_H0W: if (rd_ack) begin nn[7:0] <= rd_data; rd_addr <= nbs[20:0] + 21'd1; rd_go <= 1'b1; gs <= GS_H1W; end
-        GS_H1W: if (rd_ack) begin nn[15:8] <= rd_data; rd_addr <= nbs[20:0] + 21'd2; rd_go <= 1'b1; gs <= GS_H2W; end
-        GS_H2W: if (rd_ack) begin flag <= rd_data; gs <= GS_HF; end
-        GS_HF: begin
-          if (nn == 16'd0 || pos_end > len) begin nfin <= 1'b1; nd <= 22'd1; gs <= GS_EMIT; end
-          else begin
-            blkstart <= nbs; nbs <= pos_end; rp <= nbs + 22'd3; bl <= nn; cur <= flag; gcnt <= (flag < 8'd128) ? 14'd8063 : 14'd3223; gp <= P_PILOT; gs <= GS_RUN;
-          end
+        GS_PFW: if (rd_ack) begin nxt <= rd_data; p <= padd; gs <= GS_EMIT; end
+        GS_H0W: if (rd_ack) begin nn[7:0] <= rd_data; p <= padd; rd_go <= 1'b1; gs <= GS_H1W; end
+        GS_H1W: if (rd_ack) begin nn[15:8] <= rd_data; p <= padd; gs <= GS_HF; end
+        GS_HF: begin     // p is the flag's place; padd the block's end (a start past the end gives padd > len for every n but 0)
+          if (nn == 16'd0 || {1'b0, padd} > len) begin nfin <= 1'b1; nd <= 22'd1; p <= hstart; gs <= GS_EMIT; end
+          else begin blkstart <= hstart; rd_go <= 1'b1; gs <= GS_H2W; end
+        end
+        GS_H2W: if (rd_ack) begin     // the flag
+          p <= padd; bl <= nn; cur <= rd_data; gcnt <= (rd_data < 8'd128) ? 14'd8063 : 14'd3223; gp <= P_PILOT; gs <= GS_RUN;
         end
         GS_EMIT: begin ndv <= 1'b1; gs <= GS_IDLE; end
         default: ;
