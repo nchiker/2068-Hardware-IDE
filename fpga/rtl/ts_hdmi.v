@@ -3,11 +3,11 @@
 // as ts_tmds does: the three ts_tmds inside get rgb, de and the control bits of 4.1, and a registered selector replaces their word in the island and the guard bands. In video and control periods
 // the words are exactly ts_tmds's. Every line carries one island of 3 packets starting at x = hc - HA = 14: slot 0 audio samples (k of 4 from the FIFO) or a null packet, slot 1 the ACR packet every
 // 35th line, slot 2 the AVI InfoFrame on line VA and the Audio InfoFrame on line VA + 1. Each packet is chosen and latched at x = 13 + 32 s, one clock before it starts; the FIFO count read there is the
-// register's value before that clock's edge, so a strobe at that same clock counts for the next packet (brief 4.2), and finds the FIFO full when the count before that edge is 4. ECC (BCH,
-// G = 1 + x^6 + x^7 + x^8) is the right-shift form with 0x83 over the latched data; the packet then leaves through shift registers, two bits a clock.
+// register's value before that clock's edge, so a strobe at that same clock counts for the next packet (brief 4.2), and finds the FIFO full when the count before that edge is 4. The packet leaves through
+// shift registers, two bits a clock; its ECC (BCH, G = 1 + x^6 + x^7 + x^8, the right-shift form with 0x83) is made of those bits as they go and sent after them.
 // rst clears the FIFO, acr_ln, the frame counter fr and the totals. n_smp counts samples put into packets, n_acr ACR packets, n_ur slot-0 islands with an empty FIFO, n_ov strobes dropped on a full FIFO.
-// FPGA: counters and compares, a 4 x 32 FIFO in registers (read 4 entries at a time: built as 4 copies), 300 bits of packet registers, 5 ECC generators, TERC4 tables, a selector; all in clk. 0 block RAM. The guess was 600 to 900 cells; measured in the machine (Gowin) about 1,072 cells for this module without its encoders, 1,337 more for the whole sound path (F-52).
-module ts_hdmi #(parameter HA = 640, HT = 896, VA = 480, VT = 524, VIC = 0, N = 6272, CTS = 31360)(
+// FPGA: counters and compares, four sample registers, 248 bits of packet registers, 5 ECC registers, TERC4 tables, a selector; all in clk. 0 block RAM. The guess was 600 to 900 cells; measured in the machine (Gowin) about 1,072 cells for this module without its encoders, 1,337 more for the whole sound path (F-52).
+module ts_hdmi #(parameter HA = 640, HT = 896, VA = 480, VT = 524, VIC = 0, N = 6272, CTS = 31360, STEREO = 1)(      // STEREO = 0: smp_l is sent as both (the board's sound is one channel)
   input clk, input rst, input [11:0] hc, input [11:0] vc, input de, input hs, input vs, input [23:0] rgb,
   input smp_stb, input [15:0] smp_l, input [15:0] smp_r,
   output [9:0] tmds_r, output [9:0] tmds_g, output [9:0] tmds_b,
@@ -26,9 +26,10 @@ module ts_hdmi #(parameter HA = 640, HT = 896, VA = 480, VT = 524, VIC = 0, N = 
   wire isl = after && x >= 14 && x < 110;
   wire pre_v = nact && hc >= HT - 10 && hc < HT - 2;
   wire gv = nact && hc >= HT - 2;
-  // ---- the FIFO (registers), the counters
-  reg [31:0] fifo [0:3];
-  reg [1:0] wr = 2'd0, rd = 2'd0; reg [2:0] cnt = 3'd0;
+  // ---- the samples waiting (four registers), the counters. A read takes all of them, so the writing starts again at the first register at each read and no ring is needed
+  localparam SW = STEREO ? 32 : 16;
+  reg [SW-1:0] q0 = 0, q1 = 0, q2 = 0, q3 = 0;
+  reg [2:0] cnt = 3'd0;
   reg [7:0] fr = 8'd0; reg [5:0] acr_ln = 6'd0;
   wire full = (cnt >= 3'd4);
   wire [2:0] kk = full ? 3'd4 : cnt;
@@ -45,7 +46,13 @@ module ts_hdmi #(parameter HA = 640, HT = 896, VA = 480, VT = 524, VIC = 0, N = 
     begin t = {1'b0, f} + {6'd0, j}; fidx = (t >= 9'd192) ? (t - 9'd192) : t[7:0]; end
   endfunction
   wire [7:0] fi0 = fidx(fr, 3'd0), fi1 = fidx(fr, 3'd1), fi2 = fidx(fr, 3'd2), fi3 = fidx(fr, 3'd3);
-  wire [55:0] as0 = asub(kk > 3'd0, fifo[rd], fi0), as1 = asub(kk > 3'd1, fifo[rd + 2'd1], fi1), as2 = asub(kk > 3'd2, fifo[rd + 2'd2], fi2), as3 = asub(kk > 3'd3, fifo[rd + 2'd3], fi3);
+  wire [31:0] e0, e1, e2, e3; wire [SW-1:0] din;
+  generate if (STEREO) begin : g_stereo
+    assign din = {smp_l, smp_r}; assign e0 = q0, e1 = q1, e2 = q2, e3 = q3;
+  end else begin : g_mono
+    assign din = smp_l; assign e0 = {q0, q0}, e1 = {q1, q1}, e2 = {q2, q2}, e3 = {q3, q3};
+  end endgenerate
+  wire [55:0] as0 = asub(kk > 3'd0, e0, fi0), as1 = asub(kk > 3'd1, e1, fi1), as2 = asub(kk > 3'd2, e2, fi2), as3 = asub(kk > 3'd3, e3, fi3);
   wire [3:0] present = {kk > 3'd3, kk > 3'd2, kk > 3'd1, kk > 3'd0};
   wire [3:0] bb = {fi3 == 8'd0 && kk > 3'd3, fi2 == 8'd0 && kk > 3'd2, fi1 == 8'd0 && kk > 3'd1, fi0 == 8'd0 && kk > 3'd0};
   wire [23:0] hdr_a = (kk == 3'd0) ? 24'd0 : {bb, 4'd0, 3'b000, 1'b0, present, 8'h02};     // HB2 {B, 0000}, HB1 {000, layout 0, present}, HB0 02: HB0 in the low byte, sent first
@@ -53,14 +60,9 @@ module ts_hdmi #(parameter HA = 640, HT = 896, VA = 480, VT = 524, VIC = 0, N = 
   wire acr_now = (acr_ln == 6'd0), avi_now = (vc == VA), aif_now = (vc == VA + 1);
   wire [55:0] avi_sub = {8'h00, 8'h00, VIC[7:0], 8'h80, 8'h18, 8'h02, AVI_SUM}, aif_sub = {40'd0, 8'h01, AIF_SUM};
   wire c0 = after && x == 13, c1 = after && x == 45, c2 = after && x == 77;
-  // ---- the ECC (right-shift form, 0x83); the parity is sent bit 0 first
-  function [7:0] ecc24(input [23:0] d);
-    integer i; reg [7:0] e; reg f;
-    begin e = 8'd0; for (i = 0; i < 24; i = i + 1) begin f = e[0] ^ d[i]; e = e >> 1; if (f) e = e ^ 8'h83; end ecc24 = e; end
-  endfunction
-  function [7:0] ecc56(input [55:0] d);
-    integer i; reg [7:0] e; reg f;
-    begin e = 8'd0; for (i = 0; i < 56; i = i + 1) begin f = e[0] ^ d[i]; e = e >> 1; if (f) e = e ^ 8'h83; end ecc56 = e; end
+  // ---- the ECC (right-shift form, 0x83), one data bit a step; the parity is sent bit 0 first. It is made as the packet leaves: one step a clock for the header, two for each subpacket
+  function [7:0] ecc1(input [7:0] e, input d);
+    ecc1 = {1'b0, e[7:1]} ^ ((e[0] ^ d) ? 8'h83 : 8'h00);
   endfunction
   // the packet chosen for this clock's slot
   reg [23:0] hdr_s; reg [55:0] s0, s1, s2, s3;
@@ -71,43 +73,56 @@ module ts_hdmi #(parameter HA = 640, HT = 896, VA = 480, VT = 524, VIC = 0, N = 
     else if (c2 && avi_now) begin hdr_s = 24'h0D0282; s0 = avi_sub; end
     else if (c2 && aif_now) begin hdr_s = 24'h0A0184; s0 = aif_sub; end
   end
-  reg [31:0] hsr = 32'd0; reg [63:0] bsr0 = 64'd0, bsr1 = 64'd0, bsr2 = 64'd0, bsr3 = 64'd0;
+  reg [23:0] hsr = 24'd0; reg [55:0] bsr0 = 56'd0, bsr1 = 56'd0, bsr2 = 56'd0, bsr3 = 56'd0;
+  reg [7:0] he = 8'd0, be0 = 8'd0, be1 = 8'd0, be2 = 8'd0, be3 = 8'd0;
+  reg [4:0] pc = 5'd0;                                        // the character of the packet, 0 to 31
+  wire hpar = pc[4] && pc[3];                                 // characters 24 to 31: the header's parity
+  wire spar = pc[4] && pc[3] && pc[2];                        // characters 28 to 31: the subpackets'
+  wire hb = hpar ? he[0] : hsr[0];
+  wire [1:0] o0 = spar ? be0[1:0] : bsr0[1:0], o1 = spar ? be1[1:0] : bsr1[1:0], o2 = spar ? be2[1:0] : bsr2[1:0], o3 = spar ? be3[1:0] : bsr3[1:0];
   wire latch = !rst && (c0 || c1 || c2);
   wire [8:0] frn = {1'b0, fr} + {6'd0, kk};
 `ifdef PLANT_ACR
-  // bench only (never in a build): one bit of the first ACR packet of frame 2 is flipped after its ECC was made
-  reg [3:0] pframe = 4'd0; reg plant_done = 1'b0;
+  // bench only (never in a build): one bit of the first ACR packet of frame 2 (bit 5 of block 0) is flipped on its way out, not in the ECC
+  reg [3:0] pframe = 4'd0; reg plant_done = 1'b0, pbad = 1'b0;
   wire plant = c1 && acr_now && pframe == 4'd2 && !plant_done;
   always @(posedge clk) begin
     if (rst) begin pframe <= 4'd0; plant_done <= 1'b0; end
     else begin if (hc == HT - 1 && vc == VT - 1) pframe <= pframe + 4'd1; if (latch && plant) plant_done <= 1'b1; end
+    if (latch) pbad <= plant;
   end
-  wire [63:0] flip0 = plant ? 64'h0000_0000_0000_0020 : 64'd0;
+  wire flip0 = pbad && pc == 5'd2;
 `else
-  wire [63:0] flip0 = 64'd0;
+  wire flip0 = 1'b0;
 `endif
   always @(posedge clk) begin
     if (rst) begin
-      wr <= 2'd0; rd <= 2'd0; cnt <= 3'd0; fr <= 8'd0; acr_ln <= 6'd0; n_smp <= 32'd0; n_acr <= 32'd0; n_ur <= 8'd0; n_ov <= 8'd0;
+      cnt <= 3'd0; fr <= 8'd0; acr_ln <= 6'd0; n_smp <= 32'd0; n_acr <= 32'd0; n_ur <= 8'd0; n_ov <= 8'd0;
     end else begin
       if (hc == HT - 1) acr_ln <= (acr_ln == 6'd34) ? 6'd0 : acr_ln + 6'd1;
       if (smp_stb) begin
         if (full) begin if (n_ov != 8'hFF) n_ov <= n_ov + 8'd1; end
-        else begin fifo[wr] <= {smp_l, smp_r}; wr <= wr + 2'd1; end
+        else case (c0 ? 2'd0 : cnt[1:0])      // a sample on the clock of a read goes first of the next ones
+          2'd0: q0 <= din; 2'd1: q1 <= din; 2'd2: q2 <= din; default: q3 <= din;
+        endcase
       end
       if (c0) begin
-        rd <= rd + kk[1:0]; n_smp <= n_smp + {29'd0, kk};
+        n_smp <= n_smp + {29'd0, kk};
         if (kk == 3'd0) begin if (n_ur != 8'hFF) n_ur <= n_ur + 8'd1; end
         else fr <= (frn >= 9'd192) ? (frn - 9'd192) : frn[7:0];
       end
       if (c1 && acr_now) n_acr <= n_acr + 32'd1;
-      cnt <= cnt - (c0 ? kk : 3'd0) + ((smp_stb && !full) ? 3'd1 : 3'd0);
+      cnt <= (c0 ? 3'd0 : cnt) + ((smp_stb && !full) ? 3'd1 : 3'd0);
     end
     if (latch) begin
-      hsr <= {ecc24(hdr_s), hdr_s};
-      bsr0 <= {ecc56(s0), s0} ^ flip0; bsr1 <= {ecc56(s1), s1}; bsr2 <= {ecc56(s2), s2}; bsr3 <= {ecc56(s3), s3};
+      hsr <= hdr_s; bsr0 <= s0; bsr1 <= s1; bsr2 <= s2; bsr3 <= s3;
+      he <= 8'd0; be0 <= 8'd0; be1 <= 8'd0; be2 <= 8'd0; be3 <= 8'd0; pc <= 5'd0;
     end else if (isl) begin
-      hsr <= {1'b0, hsr[31:1]}; bsr0 <= {2'b00, bsr0[63:2]}; bsr1 <= {2'b00, bsr1[63:2]}; bsr2 <= {2'b00, bsr2[63:2]}; bsr3 <= {2'b00, bsr3[63:2]};
+      pc <= pc + 5'd1;
+      hsr <= {1'b0, hsr[23:1]}; bsr0 <= {2'b00, bsr0[55:2]}; bsr1 <= {2'b00, bsr1[55:2]}; bsr2 <= {2'b00, bsr2[55:2]}; bsr3 <= {2'b00, bsr3[55:2]};
+      he <= hpar ? {1'b0, he[7:1]} : ecc1(he, hsr[0]);
+      be0 <= spar ? {2'b00, be0[7:2]} : ecc1(ecc1(be0, bsr0[0]), bsr0[1]); be1 <= spar ? {2'b00, be1[7:2]} : ecc1(ecc1(be1, bsr1[0]), bsr1[1]);
+      be2 <= spar ? {2'b00, be2[7:2]} : ecc1(ecc1(be2, bsr2[0]), bsr2[1]); be3 <= spar ? {2'b00, be3[7:2]} : ecc1(ecc1(be3, bsr3[0]), bsr3[1]);
     end
   end
   // ---- TERC4 (HDMI 5.4.3, brief 4.6)
@@ -133,7 +148,7 @@ module ts_hdmi #(parameter HA = 640, HT = 896, VA = 480, VT = 524, VIC = 0, N = 
   always @(posedge clk) begin
     ov <= gl | gt | isl | gv;
     if (gl | gt) begin w0 <= terc4({2'b11, vs, hs}); w1 <= 10'b0100110011; w2 <= 10'b0100110011; end
-    else if (isl) begin w0 <= terc4({~first, hsr[0], vs, hs}); w1 <= terc4({bsr3[0], bsr2[0], bsr1[0], bsr0[0]}); w2 <= terc4({bsr3[1], bsr2[1], bsr1[1], bsr0[1]}); end
+    else if (isl) begin w0 <= terc4({~first, hb, vs, hs}); w1 <= terc4({o3[0], o2[0], o1[0], o0[0]}); w2 <= terc4({o3[1], o2[1], o1[1], o0[1] ^ flip0}); end
     else begin w0 <= 10'b1011001100; w1 <= 10'b0100110011; w2 <= 10'b1011001100; end         // the video leading guard band
   end
   assign tmds_b = ov ? w0 : qb; assign tmds_g = ov ? w1 : qg; assign tmds_r = ov ? w2 : qr;

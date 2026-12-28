@@ -87,7 +87,7 @@ module ts_doubler #(parameter PAL_FILE = "out/fpga/palette.hex", MK_HC = 3, HDMI
   generate if (HDMI != 0) begin : g_hdmi
     reg [11:0] hc_d1 = 12'd0, hc_d2 = 12'd0, vc_d1 = 12'd0, vc_d2 = 12'd0; reg hrst = 1'b1;
     always @(posedge clk_pix) begin hc_d1 <= hc; hc_d2 <= hc_d1; vc_d1 <= vc; vc_d2 <= vc_d1; hrst <= !runp || !synced; end
-    ts_hdmi #(.HA(HA), .HT(HT), .VA(VA), .VT(VT), .VIC(VIC), .N(N), .CTS(CTS)) hd(.clk(clk_pix), .rst(hrst), .hc(hc_d2), .vc(vc_d2), .de(de_d[1]), .hs(hs_o), .vs(vs_o), .rgb(rgb),
+    ts_hdmi #(.HA(HA), .HT(HT), .VA(VA), .VT(VT), .VIC(VIC), .N(N), .CTS(CTS), .STEREO(0)) hd(.clk(clk_pix), .rst(hrst), .hc(hc_d2), .vc(vc_d2), .de(de_d[1]), .hs(hs_o), .vs(vs_o), .rgb(rgb),
       .smp_stb(smp_stb), .smp_l(smp), .smp_r(smp), .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b), .n_smp(hd_smp), .n_acr(hd_acr), .n_ur(hd_ur), .n_ov(hd_ov));
   end else begin : g_dvi
     ts_tmds enc_b(.clk(clk_pix), .d(rgb[7:0]),   .c0(hs_o), .c1(vs_o), .de(de_d[1]), .q(tmds_b));

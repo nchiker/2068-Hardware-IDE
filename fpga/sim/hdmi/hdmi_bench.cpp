@@ -1,7 +1,8 @@
 // Verilator bench for ts_hdmi (F6 part 1, ours, MIT). The machine raster (or a mode's) with its own counters as ts_doubler's, wire-level negative syncs, a colour pattern, a strobe every
 // 640 clocks (the first at clock 639) with samples left = n, right = 0x8000 ^ n for sample n, whole frames. Writes every 10-bit word of the three channels (and the plain ts_tmds words) to
 // <prefix>.bin (six uint16 a clock: ts_hdmi blue, green, red, plain blue, green, red; the words at index t are those of the inputs of clock t), every strobe to <prefix>.strobes ("frame line column l r"),
-// and the totals to <prefix>.totals. Arguments: HA HF HS HB VA VF VS VB frames prefix [drop]: drop = the number of a strobe that is not presented (the sample still counts), -1 for none.
+// and the totals to <prefix>.totals. Arguments: HA HF HS HB VA VF VS VB frames prefix [drop [period [mono]]]: drop = the number of a strobe that is not presented (the sample still counts), -1 for none;
+// period = the clocks from one strobe to the next (640); mono 1 = right is the same as left.
 #include "Vhdmi_top.h"
 #include "verilated.h"
 #include <cstdio>
@@ -11,7 +12,7 @@
 int main(int argc, char **argv) {
   if (argc < 11) { fprintf(stderr, "usage: HA HF HS HB VA VF VS VB frames prefix [drop]\n"); return 2; }
   int HA = atoi(argv[1]), HF = atoi(argv[2]), HS = atoi(argv[3]), HB = atoi(argv[4]), VA = atoi(argv[5]), VF = atoi(argv[6]), VS = atoi(argv[7]), VB = atoi(argv[8]);
-  int frames = atoi(argv[9]); std::string pre = argv[10]; long drop = argc > 11 ? atol(argv[11]) : -1;
+  int frames = atoi(argv[9]); std::string pre = argv[10]; long drop = argc > 11 ? atol(argv[11]) : -1, period = argc > 12 ? atol(argv[12]) : 640; bool mono = argc > 13 && atoi(argv[13]);
   int HT = HA + HF + HS + HB, VT = VA + VF + VS + VB;
   Vhdmi_top *t = new Vhdmi_top;
   FILE *fb = fopen((pre + ".bin").c_str(), "wb"), *fs = fopen((pre + ".strobes").c_str(), "w");
@@ -29,8 +30,8 @@ int main(int argc, char **argv) {
     t->rgb = ((((hc * 7 + vc) & 255) << 16) | (((hc + vc * 5) & 255) << 8) | ((hc ^ vc) & 255));
     t->smp_stb = 0;
     if (idx == next) {
-      if (n != drop) { t->smp_stb = 1; t->smp_l = n & 0xFFFF; t->smp_r = (0x8000 ^ n) & 0xFFFF; fprintf(fs, "%ld %d %d %ld %ld\n", f, vc, hc, (long)(n & 0xFFFF), (long)((0x8000 ^ n) & 0xFFFF)); }
-      n++; next += 640;
+      if (n != drop) { t->smp_stb = 1; t->smp_l = n & 0xFFFF; t->smp_r = (mono ? n : 0x8000 ^ n) & 0xFFFF; fprintf(fs, "%ld %d %d %ld %ld\n", f, vc, hc, (long)t->smp_l, (long)t->smp_r); }
+      n++; next += period;
     }
     tick();
     uint16_t w[6] = {(uint16_t)t->tmds_b, (uint16_t)t->tmds_g, (uint16_t)t->tmds_r, (uint16_t)t->p_b, (uint16_t)t->p_g, (uint16_t)t->p_r};

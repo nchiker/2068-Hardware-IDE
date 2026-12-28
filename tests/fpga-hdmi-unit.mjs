@@ -23,15 +23,15 @@ const build = (name, cfg, extra = []) => { const { HT, VT } = dims(cfg.r), d = O
   return run(tool('verilator'), ['--cc', '--exe', '--build', '-j', '2', '-Mdir', d, '--top-module', 'hdmi_top', '-Wno-fatal', '-Wno-WIDTH', '-Wno-PROCASSINIT', '-Wno-DECLFILENAME', '-Wno-UNUSEDSIGNAL', '-CFLAGS', '-O2',
     '-GHA=' + cfg.r.HA, '-GHT=' + HT, '-GVA=' + cfg.r.VA, '-GVT=' + VT, '-GVIC=' + cfg.vic, '-GCTS=' + cfg.cts, ...extra,
     ROOT + 'fpga/rtl/ts_hdmi.v', ROOT + 'fpga/rtl/ts_tmds.v', ROOT + 'fpga/sim/hdmi/hdmi_top.v', ROOT + 'fpga/sim/hdmi/hdmi_bench.cpp']); };
-const jobs = [['machine', CFG.machine, []], ['mode2', CFG.mode2, []], ['mode3', CFG.mode3, []], ['plant', CFG.machine, ['-DPLANT_ACR']]];
+const jobs = [['machine', CFG.machine, []], ['mono', CFG.machine, ['-GSTEREO=0']], ['mode2', CFG.mode2, []], ['mode3', CFG.mode3, []], ['plant', CFG.machine, ['-DPLANT_ACR']]];
 const built = await Promise.all(jobs.map((j) => build(...j)));
 built.forEach((b, i) => { if (b.code !== 0) fail('verilator build ' + jobs[i][0] + ':\n' + b.out.split('\n').slice(-15).join('\n')); });
 if (failed) { console.log('FAILED: ' + failed); process.exit(1); }
 console.log('built in ' + Math.round((Date.now() - t0) / 1000) + ' s');
 
-async function simulate(name, bin, cfg, drop = -1) {
+async function simulate(name, bin, cfg, drop = -1, more = []) {
   const r = cfg.r, pre = OUT + name + '_run';
-  const res = await run(OUT + bin + '/Vhdmi_top', [r.HA, r.HF, r.HS, r.HB, r.VA, r.VF, r.VS, r.VB, cfg.frames, pre, drop].map(String));
+  const res = await run(OUT + bin + '/Vhdmi_top', [r.HA, r.HF, r.HS, r.HB, r.VA, r.VF, r.VS, r.VB, cfg.frames, pre, drop, ...more].map(String));
   if (res.code !== 0) throw new Error('bench ' + name + ': ' + res.out);
   const buf = readFileSync(pre + '.bin'), u = new Uint16Array(buf.buffer, buf.byteOffset, buf.length / 2), n = u.length / 6;
   const w = [new Uint16Array(n), new Uint16Array(n), new Uint16Array(n)], pl = [new Uint16Array(n), new Uint16Array(n), new Uint16Array(n)];
@@ -58,6 +58,18 @@ for (const name of ['machine', 'mode2', 'mode3']) {
   if (g.n_smp !== t.n_smp || g.n_acr !== t.n_acr || g.n_ur !== 0 || g.n_ov !== 0 || t.n_ur || t.n_ov) fail(name + ' totals: got ' + JSON.stringify(g) + ', reference ' + JSON.stringify(t)); else ok(name + ': totals ' + JSON.stringify(g));
   let bad = 0; for (let i = 0; i < dec.kind.length; i++) if (dec.kind[i] === 2) for (let c = 0; c < 3; c++) if (s.w[c][i] !== s.pl[c][i]) bad++;
   if (bad) fail(name + ': ' + bad + ' video words differ from plain ts_tmds'); else ok(name + ': video words equal plain ts_tmds');
+}
+// The strobe's place: with a period that shares no factor with the line (896 clocks) strobes fall on every column, so on the clock of a sample read (column HA + 13) and on either side of it.
+// Period 257: 3 or 4 samples wait at each read. Period 201: 4 or 5, so a fifth finds the four full. Both with STEREO 1 and with STEREO 0 (the board's: one channel).
+for (const [name, bin, period, mono] of [['sweep', 'machine', 257, 0], ['full', 'machine', 201, 0], ['sweep-mono', 'mono', 257, 1], ['full-mono', 'mono', 201, 1]]) {
+  const cfg = CFG.machine, P = H.rasterOf(cfg.r), s = await simulate(name, bin, cfg, -1, [period, mono]), stream = H.makeStream(P, s.strobes, cfg.frames, { vic: 0 });
+  const d = firstDiff(P, stream, s.w), t = stream.totals, g = s.totals;
+  const at = (hc) => s.strobes.filter((x) => x.hc === hc).length, waited = new Set(stream.lines.map((l) => [0, 1, 2, 3].filter((i) => l.slots[0][1] >> i & 1).length));
+  const near = [cfg.r.HA + 12, cfg.r.HA + 13, cfg.r.HA + 14].map(at);
+  if (d) fail(name + ': ' + d);
+  else if (g.n_smp !== t.n_smp || g.n_acr !== t.n_acr || g.n_ur !== Math.min(t.n_ur, 255) || g.n_ov !== Math.min(t.n_ov, 255)) fail(name + ' totals: got ' + JSON.stringify(g) + ', reference ' + JSON.stringify(t));
+  else if (near.some((n) => !n) || !waited.has(4) || (name.startsWith('full') ? !t.n_ov : t.n_ov || !waited.has(3))) fail(name + ': the case was not met: strobes around the read ' + near + ', counts seen ' + [...waited] + ', dropped ' + t.n_ov);
+  else ok(name + ' (a strobe every ' + period + ' clocks): every word equals; strobes on the clocks before, of and after a read ' + near.join('/') + '; packets of ' + [...waited].sort().join(', ') + ' samples; dropped ' + t.n_ov);
 }
 // planted 1: one ACR bit flipped in frame 2
 {
