@@ -95,6 +95,8 @@ No program can see items 1-4. The owner approved item 1's silence. Do them only 
 | 4 | DMA descriptor in RAM16, one word buffer fewer | 100-200 | `fpga-dma-*` |
 | - | Any change of sound, a DMA without overlap, no tape | | **owner only: stop instead** |
 
+**Done 2026-12-28 (F-235; 9,841 to 9,465 slices):** item 2 (with four registers and no block RAM) and item 3 (positions are **21** bits: a tape of exactly 1 MB is allowed). Item 1 is not done: the speaker stays. **Item 4 as written is unsafe, do not do it:** the descriptor's source and target are read in the go's own tick and by the adders, so RAM16's one read port would add ticks to a DMA; and the word buffers overlap on purpose (one word is used while the next waits to be written), so only `nw`, a copy of the port's `d_q`, could go.
+
 ## 5. Budget
 
 Baseline: `fpga/NEXTNANO_GAP_REVIEW.md`. **C6's measured release build replaces the first row as soon as it exists.** The chip has 20,736 cells and 46 block RAM.

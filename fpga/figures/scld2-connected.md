@@ -39,6 +39,8 @@ C6, 2026-12-22, Gowin V1.9.11.03, GW2AR-18 (20,736 cells, 10,368 slices, 46 bloc
 
 | Build | Cells | Registers | Slices | Block RAM | Worst setup / hold, ns | Violations |
 |---|---|---|---|---|---|---|
+| **Release, TOP = 3, after the space trims (313484d, 2026-12-28)** | 17,296 | 7,217 | 9,465 (91%) | 42 | **1.115** / - | 0 / 0 |
+| **Debug `--lean`, the same (313484d)** | 18,649 | 7,851 | 9,943 (96%) | 44 | **0.305** / - | 0 / 0 |
 | **Release, TOP = 2 (badf74e)** | 11,512 | 5,092 | 7,637 (74%) | 36 | **0.608** / 0.211 | 0 / 0 |
 | **Debug, TOP = 2 (badf74e)** | 14,824 | 7,043 | 9,053 (87%) | 39 | **0.750** / 0.211 | 0 / 0 |
 | **R1 with F-180 (5e3b347): release** (second picture, camera, FLASH; one build) | 11,942 | 5,310 | 7,934 (77%) | 39 | **1.663** / 0.218 | 0 / 0 |
@@ -61,38 +63,35 @@ C6, 2026-12-22, Gowin V1.9.11.03, GW2AR-18 (20,736 cells, 10,368 slices, 46 bloc
 
 ### By block
 
-Ours is TOP = 2 with the change, from Gowin's synthesis resource report (cells = LUT + ALU + 6 x RAM16), so the sums are under the placed totals above (placement adds ALU cells). Gowin gives no slices per module; a row can move by a few tens of cells between syntheses with no change to its source. NextNano is the matching block in `fpga/NEXTNANO_GAP_REVIEW.md` section 2 (cells / block RAM).
+**Current as of 2026-12-28 (the space trims, F-235; release build of `313484d`).** From Gowin's synthesis resource report of that build (cells = LUT + ALU + 6 x RAM16), so the sum is under the placed total (placement adds ALU cells). Gowin gives no slices per module; a row can move by a few tens of cells between syntheses with no change to its source. NextNano is the matching block in `fpga/NEXTNANO_GAP_REVIEW.md` section 2 (cells / block RAM). Not on a board.
 
-| Block | Release | BRAM | Debug | BRAM | NextNano's matching block | Mark (ours) |
-|---|---|---|---|---|---|---|
-| Z80 processor | 2327 | 1 | 2351 | 1 | Z80N 3,470 / 0 | V |
-| Stock video, contention, interrupt timing, line doubler | 444 | 1 | 426 | 1 | ULA, timing, framer 673 / 2 | V |
-| HDMI with sound packets | 1329 | 0 | 1404 | 0 | HDMI 956 / 0 | V |
-| Machine core: map, ports, speed, stock display RAM | 662 | 8 | 671 | 8 | registers, ports, glue, screen RAM 2,553 / 13 | V |
-| ROM/SD loader, gateway, doors, top level | 559 | 1 | 1024 | 1 | SD, DivMMC, Multiface, boot ROM 57 / 4 | V |
-| Built-in stock ROM and boot ROM (block RAM) | 0 | 15 | 0 | 15 | none 0 / 0 | V |
-| Memory controller (R1 with F-180) | 538 | 0 | 655 | 0 | SDRAM with cache 571 / 0 | V |
-| DMA | 1069 | 0 | 1184 | 0 | DMA 603 / 0 | V |
-| First AY sound chip | 404 | 0 | 383 | 0 | first AY 452 / 0 | V |
-| Sound mixing, filter, speaker output | 298 | 0 | 337 | 0 | mixer, I2S 88 / 0 | V |
-| Keyboard | 481 | 1 | 978 | 3 | USB keyboard, mouse, joystick 471 / 0 | V |
-| Tape player | 630 | 0 | 670 | 0 | none 0 / 0 | V |
-| Reset, menu button, clock check | 219 | 0 | 394 | 0 | in glue | V |
-| Test report and counters | 0 | 0 | 1713 | 1 | none 0 / 0 | V |
-| SCLD 2 engine with its front (R1 synthesis) | 1988 | 3 | 1992 | 3 | none (copper 49) | V |
-| SCLD 2 registers, display, records (two pictures), camera, join, palette RAM (R1) | 903 | 9 | 920 | 9 | Layer 2 146 / 0, tilemap 220 / 0, palettes 0 / 2 | V |
-| **Sum** (the other rows are C6's; memory controller and the two SCLD 2 rows R1's) | **11851** | **39** | **15102** | **42** | NextNano 14,185 / 36 | V, mixed syntheses |
-| Sprites | 600-1,000 | 2 | | | sprites 2,213 / 13 | I, not built |
-| Faster memory, modes 5 and 6 | 300-500 | 0 | | | (whole controller 571 / 0) | I, not built |
-| Stock-screen link, screen doors | 360-850 | 0-1 | | | none alike | I, not built |
-| Extra windows, covered map | 150-400 | 1 | | | none alike | I, not built |
-| Second AY and new keys | 450-550 | 0-1 | | | two more AYs, Soundrive 1,231 / 0 | I, not built |
-| Storage door `c:` | 200-400 | 1 | | | SD and DivMMC (in the loader row) | I, not built |
-| NextNano only: LoRes, copper, CTC and IM2 | | | | | 481 / 2 | - |
+| Block | Release | Block RAM | NextNano's matching block (cells / block RAM) | Mark (ours) |
+|---|---|---|---|---|
+| Z80 processor | 2,372 | 1 | Z80N 3,470 / 0 | V |
+| Stock video, contention, interrupt timing, line doubler | 426 | 3 | ULA, timing, framer 673 / 2 | V |
+| HDMI with sound packets | 802 | 0 | HDMI 956 / 0 | V |
+| Machine core: map, ports, speed, stock display RAM | 863 | 8 | registers, ports, glue, screen RAM 2,553 / 13 | V |
+| ROM/SD loader, gateway, doors, top level | 817 | 1 | SD, DivMMC, Multiface, boot ROM 57 / 4 | V |
+| Built-in boot ROM (block RAM) | 17 | 6 | none 0 / 0 | V |
+| Memory controller with its read buffer and engine side | 1,123 | 0 | SDRAM with cache 571 / 0 | V |
+| DMA | 1,079 | 0 | DMA 603 / 0 | V |
+| First AY sound chip | 448 | 0 | first AY 452 / 0 | V |
+| Second AY sound chip | 402 | 0 | two more AYs, Soundrive 1,231 / 0 | V |
+| Sound mixing, filter, speaker output | 301 | 0 | mixer, I2S 88 / 0 | V |
+| Keyboard | 481 | 1 | USB keyboard, mouse, joystick 471 / 0 | V |
+| Tape player | 504 | 0 | none 0 / 0 | V |
+| Reset, menu button, clock check | 216 | 0 | in glue | V |
+| RAM disk and card door, files from the PC, network | 1,053 | 2 | SD and DivMMC (in the loader row) | V |
+| SCLD 2 engine with its front | 2,751 | 6 | none (copper 49) | V |
+| SCLD 2 registers, display, records, camera, join, palette, line buffer | 1,850 | 9 | Layer 2 146 / 0, tilemap 220 / 0, palettes 0 / 2 | V |
+| Sprites (with `$84`) | 929 | 4 | sprites 2,213 / 13 | V |
+| Stock-screen link (the screen watch) | 145 | 1 | none alike | V |
+| Extra windows, covered cells | 449 | 0 | none alike | V |
+| **Sum** | **17,028** | **42** | | V, one synthesis |
+| Placed, the whole chip | 17,296 (9,465 of 10,368 slices) | 42 of 46 | 14,363 / 36 | V |
+| NextNano only: LoRes, copper, CTC and IM2 | | | 481 / 2 | - |
 
-The planned rows are `fpga/NEXTNANO_GAP_REVIEW.md`'s estimates; `fpga/SCLD2_REST_PLAN.md` has the limits per part.
-
-Nothing of SCLD 2 or the tape was pruned: engine with front 1932 (2,014 alone), registers, display, records, join and palette 496 (494 alone, plus the join), tape 630 (659 in F9).
+"Memory controller" holds the read buffer and the engine's side of the port; "registers, display, ..." holds the engine's line buffer (`scld2_ebuf`); "ROM/SD loader" and "Machine core" hold the top level's and the machine's own glue.
 
 ## R1: the second picture, the camera, FLASH (2026-12-22)
 
