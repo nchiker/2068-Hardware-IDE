@@ -199,7 +199,8 @@ for (const [memory, banks] of [['plus-128k', '016'], ['plus-1792k', '224']]) {
   check('video demo: the 256-colour chart (all but the top and bottom text rows) is drawn right, pixel by pixel', p.get(VID.mode) === 2 && wrong === 0, `${wrong} wrong`);
   check('video demo: 256 DIFFERENT colours are on the screen', seen.size === 256, `${seen.size}`);
   const edge = p.m.video.frame().rgba[0];
-  check('and none of them is the border colour', !seen.has([edge & 255, (edge >>> 8) & 255, (edge >>> 16) & 255].join()));
+  const black = p.m.added.video.colour(0);
+  check('and the border is this palette\'s entry 0, black (the demo sets the border to 0)', (edge & 255) === black[0] && ((edge >>> 8) & 255) === black[1] && ((edge >>> 16) & 255) === black[2] && black.join() === '0,0,0');
   shot(p, 'scld2-256');
   const wordsAt = (row, col, text) => { const { ram } = p.m.added.video; return [...text].every((ch, i) => { const rec = p.m.added.video.record(row * 32 + col + i); return rec.ink === 255 && rec.paper === 0; }); };
   check('video demo: the title and the caption are in black bands with white letters (cell records: ink 255, paper 0)', wordsAt(0, 0, '256 COLOURS AT ONCE: SCLD 2') && wordsAt(23, 0, 'Mode 2: one byte a dot. SPACE'));

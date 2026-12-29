@@ -47,6 +47,8 @@ export function createScld({ ramOf }) {
     name: 'scld', isVideo: true,
     // null, or paint(pixels, y, sy, from, to): something else supplies the picture area (core/scld2.js).
     picture: null,
+    // null, or (n) => the RGBA of border colour number n: the SCLD 2 in a picture mode takes it from its palette.
+    edge: null,
     // null, or a buffer laid out as the frame, where a picture of two lines for each 2068 line paints the second one.
     secondLines: null,
     // null, or { write(addr, value), frame() }: something else follows the stock screen (core/scld2.js). write
@@ -118,7 +120,7 @@ export function createScld({ ramOf }) {
     const mode = ff & 7, row = y * FRAME_W, sy = y - SCREEN_Y;
     // In the 64-column modes bits 3-5 give the ink; paper and border are its complement.
     const hiRes = (mode & 4) !== 0;
-    const edge = PALETTE_RGBA[hiRes ? ((ff >> 3) & 7) ^ 7 : border];
+    const n = hiRes ? ((ff >> 3) & 7) ^ 7 : border, edge = device.edge === null ? PALETTE_RGBA[n] : device.edge(n);
     if (sy < 0 || sy >= SCREEN_H) { pixels.fill(edge, row + x0, row + x1); return; }
     if (x0 < SCREEN_X) pixels.fill(edge, row + x0, row + Math.min(SCREEN_X, x1));
     if (x1 > SCREEN_X + SCREEN_W) pixels.fill(edge, row + Math.max(SCREEN_X + SCREEN_W, x0), row + x1);

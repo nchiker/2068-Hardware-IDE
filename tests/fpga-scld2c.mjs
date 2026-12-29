@@ -49,7 +49,7 @@ function expectedFrame(mode, mem, palOps) {
   for (let r = 0; r < 240; r++) for (let col = 0; col < 640; col++) {
     const o = (r * 640 + col) * 3;
     if (mode >= 1 && mode <= 4 && r >= 24 && r < 216 && col >= 64 && col < 576) { const v = px[r * 640 + col]; exp[o] = v & 255; exp[o + 1] = (v >> 8) & 255; exp[o + 2] = (v >> 16) & 255; }
-    else { const s = stockRgb(stockAt(16 + r, 64 + col)); exp[o] = s[0]; exp[o + 1] = s[1]; exp[o + 2] = s[2]; }
+    else { const n = stockAt(16 + r, 64 + col), s = mode >= 1 && mode <= 4 ? c.colour(n) : stockRgb(n); exp[o] = s[0]; exp[o + 1] = s[1]; exp[o + 2] = s[2]; }   // outside the picture: the palette, in a picture mode
   }
   return exp;
 }
@@ -192,7 +192,7 @@ function expectedFrame2(items, upto, ram) {
   for (let r = 0; r < 240; r++) for (let col = 0; col < 640; col++) {
     const o = (r * 640 + col) * 3;
     if (mode >= 1 && mode <= 4 && r >= 24 && r < 216 && col >= 64 && col < 576) { const v = px[r * 640 + col]; exp[o] = v & 255; exp[o + 1] = (v >> 8) & 255; exp[o + 2] = (v >> 16) & 255; }
-    else { const s = stockRgb(stockAt(16 + r, 64 + col)); exp[o] = s[0]; exp[o + 1] = s[1]; exp[o + 2] = s[2]; }
+    else { const n = stockAt(16 + r, 64 + col), s = mode >= 1 && mode <= 4 ? c.colour(n) : stockRgb(n); exp[o] = s[0]; exp[o + 1] = s[1]; exp[o + 2] = s[2]; }   // outside the picture: the palette, in a picture mode
   }
   return exp;
 }

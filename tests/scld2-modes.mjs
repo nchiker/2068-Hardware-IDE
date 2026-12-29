@@ -552,6 +552,27 @@ function rig() {
   check('Reset puts $48 back to 0 and keeps video memory', p.get(VID.windowBase) === 0 && m.bus.peek(0xA000) === video.ram[0] && video.ram[58 * BANK_SIZE + 5 * BANK_SIZE + 58] === ((58 * 6 + 5) & 255));
 }
 
+// The border goes through the palette in the picture modes: entry 0-7, the colour number the stock border would have.
+{
+  const p = rig(), m = p.m, video = m.added.video;
+  const out = (port, v) => m.video.portWrite(port, v, m.bus.ticks);
+  const rgbaAt = (n) => { const [r, g, b] = video.colour(n); return (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0; };
+  const corners = () => { p.run(2); const f = m.video.frame(); return [f.rgba[0], f.rgba[f.rgba.length - 1]]; };
+  const all = (want) => corners().every((v) => v === want);
+  const entry = (n, r, g, b) => { p.set(VID.entry, n); for (const v of [r, g, b]) p.set(VID.colour, v); };
+  p.run(1); out(0xFE, 2); const stockRed = corners()[0];
+  entry(2, 10, 200, 90);
+  check('border, mode 0: the stock colour, whatever the palette holds', all(stockRed));
+  p.set(VID.mode, 1); entry(2, 10, 200, 90);
+  check('border, a picture mode: palette entry 2 for port $FE value 2', all(rgbaAt(2)) && rgbaAt(2) !== stockRed);
+  p.set(VID.mode, 6); entry(5, 1, 2, 3); out(0xFE, 5);
+  check('border, a 384-line mode: both rows, entry 5', all(rgbaAt(5)));
+  out(0xFF, 4 | (1 << 3)); entry(6, 77, 66, 55);
+  check('border with port $FF bit 2: the ink\'s complement (6), not the port $FE value', all(rgbaAt(6)));
+  out(0xFF, 0); p.set(VID.mode, 0); out(0xFE, 2);
+  check('border back in mode 0: stock again', all(stockRed));
+}
+
 // What the beam shows. The frame is 640 x 240, a row for each of the 2068's lines; in modes 5 and 6 it is 640 x 480,
 // two rows for each. A picture pixel 512 across is one column of the frame; 256 across, two.
 const rgbaOf = (video, n) => { const [r, g, b] = video.colour(n); return (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0; };

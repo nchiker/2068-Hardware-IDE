@@ -66,6 +66,10 @@ function frameScene(seed) {
     s.at(108); s.mode(mode); s.end(true);
     s.ask(); s.record(1, 40, 20, 0, 1); s.w(SPRITE.control, 3); s.end();
     s.ask(); s.end();
+    // $64 bit 3: sprites in the lower screen too (lines 176-191); read back, off again, on without go
+    s.ask(); for (let i = 0; i < 24; i++) s.record(i, i * 10 + r.int(5), 160 + r.int(40), r.int(16), 1 + 2 * r.int(4));
+    s.w(0x68, r.int(256)); s.w(0x69, 0); s.w(0x6A, r.int(176)); s.w(0x6B, 0);
+    s.w(SPRITE.control, 11); s.r(SPRITE.control); s.end(); s.ask(); s.r(SPRITE.control); s.end(); s.w(SPRITE.control, 1); s.end(); s.w(SPRITE.control, 9); s.end(); s.ask(); s.end();
   }
   return { s, mem };
 }
@@ -89,6 +93,9 @@ function touchScene(seed) {
       s.w(SPRITE.background, r.chance(0.7) ? 0x11 : r.int(256)); s.w(SPRITE.control, 3); s.end();
       s.end();
     }
+    // $64 bit 3: the two in the lower screen touch each other and the picture under them, which has no view offset there
+    s.record(5, 60, 176, 0, 1); s.record(6, 66, 180, 0, 1); s.record(7, 300 > (mode >= 3 ? 511 : 255) ? 200 : 300, 177, 0, 1);
+    s.w(SPRITE.control, 11); s.ask(); s.end(); s.ask(); s.end(); s.ask(); s.end();
     s.ask(); s.w(SPRITE.control, 0); s.end(); s.ask(); s.end(); s.ask(); s.end();
     // $83 around the walker: three pairs that touch are shown for one frame, then asked for n clocks before the next tick (the copy takes 128)
     for (let n = 0; n < 64; n++) s.record(n, 0, 0, 0, 0);

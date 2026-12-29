@@ -1,6 +1,6 @@
 // Ours (connected stage C1, fpga/SCLD2_CONNECT_BRIEF.md 3.3, decisions F-143, F-154, F-155; R3b, SCLD2_REST_PLAN.md 11), MIT. The SCLD 2 display of modes 1-6 (192 or 384 lines, 256 or 512 across, 16 or 256 colours): it sits in the stock pixel stream
 // (ts_video's pix_valid, pix_line, pix_col, pix_c) and replaces the pixels of the picture area (lines 40-231, columns 128-639) with a palette index from the video memory, tagged "not stock"; every other pixel
-// goes on as {0000, pix_c} tagged "stock" (mode 0, the border). The index is looked up in the palette on the doubler's output side (scld2_pal, ts_doubler: C4).
+// goes on as {0000, pix_c} (mode 0: tagged "stock"). Outside the picture area, while the live mode is a picture mode, it is tagged "not stock": the border goes through the palette (entries 0-7, the stock border's colour number). The index is looked up in the palette on the doubler's output side (scld2_pal, ts_doubler: C4).
 // NextNano's method (fpga/NEXTNANO_METHODS.md): the words of screen line y are fetched one line ahead into a line store, 2 halves x 2 lines x 128 words x 32 bits (one block RAM; half = y[0]), while the
 // other half is read. The fetch for line y starts at the first pixel of machine line 39 + y (so half y[0] is free: its last reader, line y - 2, ended a line before), one word a request, any number outstanding,
 // answers in order (d_rvalid with d_rdata); d_req is high while a word is wanted and the request is taken in the clock d_ack is high (the SDRAM slot, scld2_conn/ts_sdram_port: the caller says when). d_addr is the
@@ -140,6 +140,8 @@ module scld2_disp (
     srow2 <= src_of({y9[7:0], 1'b1}, yoff, two);
 `endif
   end
+  wire inarea = s_line >= FIRST && s_line <= LAST && s_col >= XFIRST && s_col <= XLAST;
+  reg bord1, bord2, bord3;                                     // border of a picture mode (the live one: hm is stale above the picture)
   reg v1, pic1, c1, wide1, half1, two1, sub1; reg [8:0] l1, x1; reg [9:0] col1; reg [3:0] sc1;
   wire again = v1 && two1 && !sub1;                            // the second pass of this column
   wire [8:0] row1 = sub1 ? srow2 : srow;
@@ -155,10 +157,10 @@ module scld2_disp (
     sub1 <= again;
     if (s_valid) begin
       sx1 <= xp; nar1 <= narrow;
-      l1 <= s_line; col1 <= s_col; sc1 <= s_c; pic1 <= inpic && is_pic(hm); c1 <= c256; wide1 <= hm >= 3'd3; half1 <= y9[0]; x1 <= xm; two1 <= inlines && two;
+      l1 <= s_line; col1 <= s_col; sc1 <= s_c; pic1 <= inpic && is_pic(hm); bord1 <= !inarea && is_pic(mode); c1 <= c256; wide1 <= hm >= 3'd3; half1 <= y9[0]; x1 <= xm; two1 <= inlines && two;
     end
-    v2 <= v1; l2 <= l1; col2 <= col1; sc2 <= sc1; pic2 <= pic1; c2 <= c1; lane2 <= c1 ? x1[1:0] : x1[2:1]; nib2 <= x1[0]; two2 <= two1; sub2 <= sub1;
-    v3 <= v2; l3 <= l2; col3 <= col2; sc3 <= sc2; pic3 <= pic2; two3 <= two2; sub3 <= sub2;
+    v2 <= v1; l2 <= l1; col2 <= col1; sc2 <= sc1; pic2 <= pic1; bord2 <= bord1; c2 <= c1; lane2 <= c1 ? x1[1:0] : x1[2:1]; nib2 <= x1[0]; two2 <= two1; sub2 <= sub1;
+    v3 <= v2; l3 <= l2; col3 <= col2; sc3 <= sc2; pic3 <= pic2; bord3 <= bord2; two3 <= two2; sub3 <= sub2;
     spr3 <= pic2 && lbq[14] && !lb_hide; scol3 <= lbq[7:0]; snum3 <= lbq[13:8]; c3 <= c2;
     bg_set <= v3 && spr3 && (idx3 != (c3 ? bg_live : {4'd0, bg_live[3:0]})); bg_num <= snum3;
     if (c2) idx3 <= rq[8*lane2 +: 8];
@@ -168,7 +170,7 @@ module scld2_disp (
     else idx3 <= {4'd0, nib2 ? rq[8*lane2 +: 4] : rq[8*lane2 + 4 +: 4]};
 `endif
     ink3 <= rec_q[7:0]; paper3 <= rec_q[15:8]; fl3 <= flash && rec_q[17];
-    o_valid <= v3; o_line <= l3; o_col <= col3; o_stock <= ~pic3; o_two <= two3; o_sub <= sub3;
+    o_valid <= v3; o_line <= l3; o_col <= col3; o_stock <= ~pic3 & ~bord3; o_two <= two3; o_sub <= sub3;
     if (!pic3) o_idx <= {4'd0, sc3};
     else if (spr3) o_idx <= scol3;                              // R2: a sprite pixel, after FLASH
 `ifdef PLANT_FLASHINV

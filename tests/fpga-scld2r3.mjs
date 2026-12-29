@@ -56,6 +56,9 @@ if (part === 'frame56') {
       s.w(SPRITE.control, f === 5 ? 1 : 3);
       s.end(); s.ask(); s.end();
     }
+    // $64 bit 3: sprites on all 384 lines, the lower screen's 368-383 too
+    s.flash(0); view(3, 5); s.ask(); for (let i = 0; i < 24; i++) s.record(i, coordX(), 352 + r.int(36), r.int(16), 1 + 2 * r.int(4));
+    s.w(SPRITE.control, 11); s.end(); s.ask(); s.r(SPRITE.control); s.end();
     s.flash(0); view(0, 0); s.w(0x46, 0); s.w(SPRITE.control, 0); s.end();
   }
   const check = (hw) => differ(s, hw);

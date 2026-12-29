@@ -198,6 +198,8 @@ Registers are reached through ports `$27`/`$2F` (`HARDWARE_CONTROL.md`); part bi
 
 Lines follow one another from the top. In 16 colours the left pixel is the high half of the byte.
 
+**The border** in modes 1-6 is palette entry 0-7: the colour number the stock border would have (port `$FE` bits 0-2; with port `$FF` bit 2 set, the complement of the ink, bits 3-5). Mode 0 is the stock border. A program that loads other colours into entries 0-7 changes its border; there is no control bit. On the board a palette change in mid-frame shows about one line higher than in the lab.
+
 ## Stock link, pictures, video memory
 | Reg | R/W | Meaning | Reset |
 |---|---|---|---|
@@ -479,7 +481,7 @@ later addition (`$6C-$6F`).
 | `$61` | R/W | its 8-byte record in turn, then the next sprite | |
 | `$62` | R/W | see-through colour in shapes | 0 |
 | `$63` | R/W | background colour, for "touched background" | 0 |
-| `$64` | R/W | bit 0: sprites shown | 0 |
+| `$64` | R/W | bit 0: sprites shown; bit 1: go; bit 2: with flip; bit 3: sprites on the whole picture, the lower screen too | 0 |
 
 | Record byte | Meaning |
 |---|---|
@@ -490,6 +492,7 @@ later addition (`$6C-$6F`).
 
 - Reset clears all records. Sprites lie over the picture, are not part of it, and do not move with the view.
   A lower number is on top. At most 16 are drawn on one line; the lowest numbers win.
+- Sprites show on the 176 lines above the lower screen (368 in modes 5 and 6). With `$64` bit 3 they show on all 192 (384). Bit 3 is latched at line 39 with bit 0, and a mode write clears it, so set it after the mode. In the lower screen the view offset does not apply, for the picture or for the "touched the picture" test. The `*` commands keep bit 3.
 - In 16-colour modes sprites still use all 256 palette entries.
 - **Touches** are noticed as the picture is displayed: two drawn, non-see-through sprite pixels in one place; or
   one over a picture pixel that is not the background colour, where that sprite pixel is the one shown (a pixel hidden under a
@@ -571,7 +574,7 @@ watch and processor writes that meet (not promised), memory sharing, video outpu
 
 **Built differently, or settled, in step F (2026-12-04; V = checked by `tests/scld2-pictures.mjs`, `scld2-offset.mjs`, `scld2-sprites.mjs`, `motion-words.mjs`):**
 - **Registers as the list, with these settled.** `$46` shown (a write waits for the engine, as `$47` does, so a picture still being drawn is never shown; latched at line 39 of the frame, `TICKS_PER_LINE` 1,792 simulator ticks a line; reads what was asked), `$47` drawn (acts at once after drawing the marked cells into the old picture, and the held ones), `$65` the frame counter (by the chip's `tick()` hook, so it runs with the watch off and with interrupts off), `$66`/`$67` the line (reading `$66` holds `$67`), `$68-$6B` the view offset (each value commits on its high byte; all go live at the latch; x taken modulo the width, y modulo 176 or 368 and the chip's y is the line of the top, so BASIC writes -y), `$60-$64` sprites. `$82` answers 2 pictures. A mode write sets shown and drawn to 0, offsets to 0, clears both pictures' cell records, hides the sprites and clears their records (shapes, `$62` and `$63` stay).
-- **Latch.** Picture and offset and `$62`, `$63`, `$64` bit 0 latch at line 39; the sprite records go live then only if `$64` bit 1 (go) is set, and the copy clears it. A write after line 39 waits for the next frame; one before it counts in that frame. The chip's frame end (`tick`) applies what is waiting, then runs the touch pass, then starts the next frame. **`$64` bit 2, "with flip" (2026-12-05):** while it is set the latch applies the offset, `$62`, `$63`, `$64` bit 0 and the records (go) only in a frame where a new `$46` is also applied; otherwise they keep waiting. `*flip` sets it (before it writes `$46`); `*draw`, `*show`, `*mode` (the `$41` write, and reset) and every report in modes 1-6 (including "0 OK") clear it; `*sprite` and `*hide` keep it as it was. `$64` reads it back. So after a `*flip`, `*camera`, `*sprite` and `*hide` show in the same frame as the next `*flip`'s picture (`tests/motion-flip.mjs`, `scld2-sprites.mjs`). FPGA: one register bit gating the existing latch enables; no new memory traffic. Invented.
+- **Latch.** Picture and offset and `$62`, `$63`, `$64` bits 0 and 3 latch at line 39; the sprite records go live then only if `$64` bit 1 (go) is set, and the copy clears it. A write after line 39 waits for the next frame; one before it counts in that frame. The chip's frame end (`tick`) applies what is waiting, then runs the touch pass, then starts the next frame. **`$64` bit 2, "with flip" (2026-12-05):** while it is set the latch applies the offset, `$62`, `$63`, `$64` bit 0 and the records (go) only in a frame where a new `$46` is also applied; otherwise they keep waiting. `*flip` sets it (before it writes `$46`); `*draw`, `*show`, `*mode` (the `$41` write, and reset) and every report in modes 1-6 (including "0 OK") clear it; `*sprite` and `*hide` keep it as it was. `$64` reads it back. So after a `*flip`, `*camera`, `*sprite` and `*hide` show in the same frame as the next `*flip`'s picture (`tests/motion-flip.mjs`, `scld2-sprites.mjs`). FPGA: one register bit gating the existing latch enables; no new memory traffic. Invented.
 - **Sprite records** (8 bytes: x lo, hi; the line of the top lo, hi; shape; flags bit 0 visible, 1 mirrored, 2 upside down; 2 spare), written through `$60` (select, resets the byte pointer) and `$61` (steps; reads give the shadow, and after 8 bytes it goes on to the next sprite). Not read back from the live records. Either an interrupt handler or the main program writes records, not both.
 - **Shapes** are 16 x 16 bytes in video banks 48-55 (256 each); colour numbers of the picture; `$62` colour is see-through; 16-colour pictures give numbers 0-15 and sprites still use all 256 palette entries. Command 11 (parameter 0-3 x, y of the top left in the picture, parameter 8 the shape) fills one from the drawn picture. Charged 256 pixels of engine time.
 - **Touches:** `$83` (a question: 16 bytes, 8 for "touched a sprite", 8 for "touched the picture", one bit a sprite; cleared when asked); the pass runs once a frame from the live records and the shown picture with its offset: a drawn non-see-through sprite pixel over another touches both; a shown sprite pixel (not one hidden under a lower-numbered sprite) over a picture pixel not `$63` touches the picture (in 16-colour modes only the low 4 bits of `$63` are compared). Sprites left out by the 16-a-line limit, off screen or in the lower screen touch nothing. `$84` (question, parameters 0 and 1 the sprites): answer byte 0 overlap of the shapes' pixels, byte 1 bit 0 and 1 the two are shown; from the shadow records; charged 256 pixels.

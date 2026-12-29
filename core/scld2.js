@@ -103,7 +103,8 @@ export const FILL_ANSWER = { finished: 1, stopped: 2 };
 export const SPRITE = { select: 0x60, data: 0x61, see: 0x62, background: 0x63, control: 0x64 };
 export const SPRITES = 64, SPRITE_SIZE = 16, SPRITES_PER_LINE = 16, SHAPE_BANK = 48;
 export const MOTION = { shown: 0x46, drawn: 0x47, frame: 0x65, lineLow: 0x66, lineHigh: 0x67, xLow: 0x68, xHigh: 0x69, yLow: 0x6A, yHigh: 0x6B };
-const TALLEST_AREA = 368;                                 // BASIC's lines in modes 5 and 6: no sprite shows below
+const TALLEST_AREA = 368;                                 // BASIC's lines in modes 5 and 6: no sprite shows below, unless $64 bit 3
+const SPRITE_LINES = 384;                                 // ... and then the whole picture's lines
 export const LATCH_LINE = 39, TICKS_PER_LINE = VT_PER_LINE * TICKS_PER_VT;
 export const QUESTION = { point: 0x80, cell: 0x81, screen: 0x82, touches: 0x83, overlap: 0x84 };
 export const STATUS = { busy: 0x80, full: 0x40, flipPending: 0x20, refused: 0x01 };
@@ -224,14 +225,14 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
   // 5 flags (0 visible, 1 mirrored, 2 upside down). Shapes: 256 bytes each, 16 x 16, one byte a pixel, in video banks 48-55.
   // FPGA: two 512-byte RAMs, a per-line list of 16 built in the line before it is drawn; none of it designed or measured.
   const shadow = new Uint8Array(SPRITES * 8), live = new Uint8Array(SPRITES * 8);
-  let spriteAt = 0, seeAsked = 0, bgAsked = 0, ctlAsked = 0, seeLive = 0, bgLive = 0, onLive = false, liveList = [];
+  let spriteAt = 0, seeAsked = 0, bgAsked = 0, ctlAsked = 0, seeLive = 0, bgLive = 0, onLive = false, allLive = false, liveList = [];
   const touchedSprite = new Uint8Array(8), touchedBack = new Uint8Array(8);       // $83: a bit for each sprite, since last asked
   // The simulator's own working copy of the live records, made when they change (not every line): each shown sprite's column, top line,
   // shape start and flips (0 or 15, XORed onto the row or column), and for each picture line the sprites on it, lowest numbers first, 16 at
   // most. The shape pixels are not copied: they are read from video RAM when used, as the chip does.
   const spriteX = new Int32Array(SPRITES), spriteY = new Int32Array(SPRITES), spriteShape = new Int32Array(SPRITES);
   const mirrorOf = new Uint8Array(SPRITES), upsideOf = new Uint8Array(SPRITES);
-  const lineCount = new Uint8Array(TALLEST_AREA), lineIds = new Uint8Array(TALLEST_AREA * SPRITES_PER_LINE);
+  const lineCount = new Uint8Array(SPRITE_LINES), lineIds = new Uint8Array(SPRITE_LINES * SPRITES_PER_LINE);
   function listLive() {
     liveList = [];
     lineCount.fill(0);
@@ -242,13 +243,13 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
       const y = s16at(live, n, 2);
       spriteX[n] = s16at(live, n, 0); spriteY[n] = y; spriteShape[n] = SHAPE_BANK * BANK_SIZE + live[n * 8 + 4] * 256;
       mirrorOf[n] = flags & 2 ? 15 : 0; upsideOf[n] = flags & 4 ? 15 : 0;
-      for (let py = Math.max(y, 0), end = Math.min(y + SPRITE_SIZE, TALLEST_AREA); py < end; py++) {
+      for (let py = Math.max(y, 0), end = Math.min(y + SPRITE_SIZE, SPRITE_LINES); py < end; py++) {
         if (lineCount[py] < SPRITES_PER_LINE) lineIds[py * SPRITES_PER_LINE + lineCount[py]++] = n;
       }
     }
   }
   function clearSprites() {
-    shadow.fill(0); live.fill(0); spriteAt = 0; ctlAsked = 0; onLive = false; liveList = []; lineCount.fill(0);
+    shadow.fill(0); live.fill(0); spriteAt = 0; ctlAsked = 0; onLive = false; allLive = false; liveList = []; lineCount.fill(0);
     touchedSprite.fill(0); touchedBack.fill(0);
   }
   function showNow(p) {
@@ -263,8 +264,8 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
     if ((ctlAsked & 4) && !flipNow) return;
     if (offsetDirty) { xOffset = xPending; yOffset = yPending; offsetDirty = false; }
     // Sprites (F3): $62, $63 and $64 bit 0 go live; the records too, if "go" ($64 bit 1) was set, and the copy clears it.
-    seeLive = seeAsked; bgLive = bgAsked; onLive = (ctlAsked & 1) !== 0;
-    if (ctlAsked & 2) { live.set(shadow); ctlAsked &= 5; listLive(); }
+    seeLive = seeAsked; bgLive = bgAsked; onLive = (ctlAsked & 1) !== 0; allLive = (ctlAsked & 8) !== 0;
+    if (ctlAsked & 2) { live.set(shadow); ctlAsked &= 13; listLive(); }
   }
   // Apply what is waiting if this frame's latch time has come by `tick` (Infinity: the frame is over).
   function latchTo(tick) {
@@ -497,6 +498,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
   // The stock chip tells us of writes only while there is something to do.
   const follow = () => { scld.follower = watching() ? follower : null; };
 
+  const edgeColour = (n) => rgba[n];                       // the border: palette entry 0-7 (the stock colour number)
   function setComponent(n, c, value) {
     palette[n * 3 + c] = value;
     rgba[n] = rgbaOf(palette[n * 3], palette[n * 3 + 1], palette[n * 3 + 2]);
@@ -554,8 +556,10 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
     const colour = ram[SHAPE_BANK * BANK_SIZE + rec[n * 8 + 4] * 256 + r * 16 + c];
     return colour === see ? -1 : colour;
   }
-  // How many sprites are on a picture line (listLive: at most 16, lowest numbers first, those are on top); none in the lower screen.
-  const spritesOn = (py) => (onLive && py < areaLines() ? lineCount[py] : 0);
+  // The lines sprites show on: BASIC's, or with $64 bit 3 the whole picture, the lower screen too.
+  const spriteLines = () => (!allLive ? areaLines() : shapeNow.height === 2 * SCREEN_H ? SPRITE_LINES : SCREEN_H);
+  // How many sprites are on a picture line (listLive: at most 16, lowest numbers first, those are on top).
+  const spritesOn = (py) => (onLive && py < spriteLines() ? lineCount[py] : 0);
   // Draw the sprites on a line of the picture the display has just made (lowest numbers last, so they end on top).
   function overlay(pixels, row, py, from, to, narrow, width) {
     // The picture columns the span [from, to) touches.
@@ -579,10 +583,11 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
     const { width, lineBytes, colours } = shapeNow, area = areaLines(), wide = colours === 256;
     const background = wide ? bgLive : bgLive & 15;          // 16 colours: the low 4 bits of $63
     const down = yOffset !== 0 ? modulo(yOffset, area) : 0, src = shownPic;
-    for (let py = 0; py < area; py++) {
+    for (let py = 0, end = spriteLines(); py < end; py++) {
       const count = lineCount[py];
       if (!count) continue;
-      const line = ((py + down) % area) * lineBytes, listAt = py * SPRITES_PER_LINE;       // the picture line shown here (the offset, not flash)
+      const moved = py < area;                               // the lower screen has no view offset
+      const line = (moved ? (py + down) % area : py) * lineBytes, listAt = py * SPRITES_PER_LINE;       // the picture line shown here (the offset, not flash)
       for (let i = 0; i < count; i++) {
         const n = lineIds[listAt + i], x0 = spriteX[n], mirror = mirrorOf[n];
         const shapeRow = spriteShape[n] + ((py - spriteY[n]) ^ upsideOf[n]) * SPRITE_SIZE;
@@ -593,7 +598,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
           occupied[lx] = n + 1;
           // Only the pixel that shows (the lowest sprite number) touches the picture: a pixel hidden under another sprite does not. The
           // display keeps one sprite number a pixel, so this is what an FPGA's line buffer can tell (docs/FPGA_ARCHITECTURE.md).
-          const x = (lx + xOffset) & (width - 1);
+          const x = (lx + (moved ? xOffset : 0)) & (width - 1);
           const under = wide ? src[line + x] : (src[line + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15;
           if (under !== background) touchedBack[n >> 3] |= 1 << (n & 7);
         }
@@ -1332,6 +1337,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
       mode = MODES[value] ? value : 0;
       shapeNow = MODES[mode || 1];
       scld.picture = mode ? paint : null;
+      scld.edge = mode ? edgeColour : null;
       if (shapeNow.height === 2 * SCREEN_H) {
         second ??= new Uint32Array(FRAME_W * FRAME_H);
         // Coming from a picture of one row a line, perhaps part way down a frame: the lines already shown get their own
@@ -1493,7 +1499,7 @@ export function createScld2(scld, { version = LAB_VERSION } = {}) {
       else if (r === SPRITE.data) { latchTo(tick); shadow[spriteAt] = value; spriteAt = (spriteAt + 1) & 511; }
       else if (r === SPRITE.see) { latchTo(tick); seeAsked = value; }
       else if (r === SPRITE.background) { latchTo(tick); bgAsked = value; }
-      else if (r === SPRITE.control) { latchTo(tick); ctlAsked = value & 7; }
+      else if (r === SPRITE.control) { latchTo(tick); ctlAsked = value & 15; }
       else if (r === MOTION.xLow) xLow = value;
       else if (r === MOTION.yLow) yLow = value;
       else if (r === MOTION.xHigh) { latchTo(tick); xAsked = xPending = s16(xLow, value); offsetDirty = true; }

@@ -20,8 +20,8 @@ module scld2_spr (
   // the CPU's registers ($60-$63: cpu_reg $20-$23)
   input cpu_req, input cpu_we, input [5:0] cpu_reg, input [7:0] cpu_wdata,
   output cpu_hit, output cpu_ack, output cpu_wait, output reg [7:0] cpu_rdata,
-  // the latch (scld2_motion): one clock; sp_on = $64 bit 0, sp_go = bit 1
-  input sp_latch, input sp_on, input sp_go,
+  // the latch (scld2_motion): one clock; sp_on = $64 bit 0, sp_go = bit 1, sp_all = bit 3 (sprites in the lower screen too: lines 0-191, or 0-383)
+  input sp_latch, input sp_on, input sp_go, input sp_all,
   input frame_tick, input s_valid, input [8:0] s_line, input [9:0] s_col,
   // the display's side of the line buffer: a read at {half, x}; lb_clr: clear that entry in the next clock; lb_q is valid in the next clock. lb_hide: the sweep runs, show nothing
   input lb_rd, input [9:0] lb_ra, input lb_clr, output reg [14:0] lb_q, output reg [14:0] lb_q2, output lb_hide, output reg [7:0] bg_live,
@@ -49,7 +49,7 @@ module scld2_spr (
   end
 
   // ---- the registers, the latch, the copy
-  reg [8:0] idx = 9'd0; reg [7:0] see_a = 8'd0, bg_a = 8'd0, see_l = 8'd0; reg on_l = 1'b0;
+  reg [8:0] idx = 9'd0; reg [7:0] see_a = 8'd0, bg_a = 8'd0, see_l = 8'd0; reg on_l = 1'b0, all_l = 1'b0;
   reg cp_pend = 1'b0; reg cp_run = 1'b0; reg [8:0] cp = 9'd0;
   wire copying = cp_pend | cp_run;
   wire ready = ~sweeping & ~copying & ~sp_latch;
@@ -76,10 +76,10 @@ module scld2_spr (
     if (cpu_ack && is61) idx <= idx + 9'd1;
     if (wr && is62) see_a <= cpu_wdata;
     if (wr && is63) bg_a <= cpu_wdata;
-    if (sp_latch) begin see_l <= see_a; bg_live <= bg_a; on_l <= sp_on; if (sp_go) cp_pend <= 1'b1; end
+    if (sp_latch) begin see_l <= see_a; bg_live <= bg_a; on_l <= sp_on; all_l <= sp_all; if (sp_go) cp_pend <= 1'b1; end
     if (cp_pend && !sweeping && !cp_run) begin cp_pend <= 1'b0; cp_run <= 1'b1; cp <= 9'd0; end
     if (cp_run) begin cp <= cp + 9'd1; if (cp == 9'd256) cp_run <= 1'b0; end
-    if (mode_wr || rst) begin idx <= 9'd0; on_l <= 1'b0; cp_pend <= 1'b0; cp_run <= 1'b0; end
+    if (mode_wr || rst) begin idx <= 9'd0; on_l <= 1'b0; all_l <= 1'b0; cp_pend <= 1'b0; cp_run <= 1'b0; end
     if (rst) begin see_a <= 8'd0; bg_a <= 8'd0; see_l <= 8'd0; bg_live <= 8'd0; end
   end
   always @* case (cpu_reg)
@@ -98,7 +98,7 @@ module scld2_spr (
   always @(posedge clk) lvq <= lvm[la];
 
   // ---- the line
-  wire trig = s_valid && s_col == 10'd0 && s_line >= 9'd39 && s_line <= 9'd222;
+  wire trig = s_valid && s_col == 10'd0 && s_line >= 9'd39 && s_line <= (all_l ? 9'd230 : 9'd222);
   wire [8:0] ty = s_line - 9'd39;
   wire two_mode = mode == 3'd5 || mode == 3'd6;
   wire pic_mode = mode >= 3'd1 && mode <= 3'd6;
@@ -284,7 +284,7 @@ module scld2_spr (
       scan <= 1'b0; cbusy <= 1'b0; full <= 2'd0; fi <= 5'd0; ci <= 5'd0; cnt <= 5'd0; phb <= 1'b0;
       if (pend && out_job) stale <= 1'b1; else begin pend <= 1'b0; stale <= 1'b0; end
       run <= 1'b0;
-      if (on_l && pic_mode && ty <= (two_mode ? 9'd183 : 9'd175) && !sweeping) begin
+      if (on_l && pic_mode && ty <= (all_l ? 9'd191 : two_mode ? 9'd183 : 9'd175) && !sweeping) begin
         run <= 1'b1; ly <= two_mode ? {ty[7:0], 1'b0} : ty; wide <= mode >= 3'd3; wait_copy <= 1'b1; two <= two_mode; sub <= 1'b0; half <= ty[0];
       end
     end

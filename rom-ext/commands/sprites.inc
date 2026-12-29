@@ -149,7 +149,7 @@ spritescmd:
         call spwait             ; a change still waiting from an earlier frame is not dropped (sprwait.inc)
         ld a,SP_CONTROL         ; go off while the records are written (as *sprite)
         call getreg
-        and 5                   ; shown and "with flip" as they were
+        and 13                   ; shown and "with flip" as they were
         ld c,a
         ld b,SP_CONTROL
         call setreg
@@ -214,7 +214,7 @@ spritescmd:
         call spstamp
         ld a,SP_CONTROL
         call getreg
-        and 4                   ; "with flip" as it was
+        and 12                   ; "with flip" as it was
         or 3                    ; shown, and go
         ld c,a
         ld b,SP_CONTROL

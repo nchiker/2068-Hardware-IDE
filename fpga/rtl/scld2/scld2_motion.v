@@ -1,5 +1,5 @@
 // Ours (SCLD 2 rest plan R1, F-174), MIT. The second picture and the camera: $46 (shown picture, waits for the engine, takes effect at the start of line 39), $5B/$5C (the drawn picture's records in
-// turn), $5D (high coordinate bits, one a register set), $64 (bit 2 "with flip"; bit 1 "go" clears itself at the latch; the sprites are scld2_spr), $68-$6B (the view offset: the low byte waits for the high one).
+// turn), $5D (high coordinate bits, one a register set), $64 (bit 3 sprites on the whole picture; bit 2 "with flip"; bit 1 "go" clears itself at the latch; the sprites are scld2_spr), $68-$6B (the view offset: the low byte waits for the high one).
 // The lab's rules: core/scld2.js applyLatch, drawOn, recordAt. A mode write and the reset clear all of it.
 // latch_tick is one clock at line 39, T 0, phase 0. The pixel stream reaches the fetch trigger about 19 clocks later, so the offsets and the shown picture are settled by then.
 // y is reduced modulo 176 (368 in modes 5 and 6) when $6B is written: a negate, 8 shift-and-subtract steps and an add, all on one 16-bit subtractor, 10 clocks; a latch inside them waits.
@@ -16,13 +16,13 @@ module scld2_motion (
   output reg shown, output reg [8:0] xlive, output reg [8:0] ylive,
   output flip_pending,                                      // G1: $52 bit 5 (a $46 write since the last latch)
   // R2: the latch, when "with flip" does not hold it: the sprites' $62, $63, $64 bit 0 and the copy of bit 1 (scld2_spr)
-  output sp_latch, output sp_on, output sp_go
+  output sp_latch, output sp_on, output sp_go, output sp_all
 );
   wire is46 = cpu_reg == 6'h06, is5b = cpu_reg == 6'h1B, is5c = cpu_reg == 6'h1C, is5d = cpu_reg == 6'h1D, is64 = cpu_reg == 6'h24,
        is68 = cpu_reg == 6'h28, is69 = cpu_reg == 6'h29, is6a = cpu_reg == 6'h2A, is6b = cpu_reg == 6'h2B;
   assign cpu_hit = is46 | is5b | is5c | is5d | is64 | is68 | is69 | is6a | is6b;
 
-  reg pend, dirty, offd, lpend; reg [7:0] xlo, ylo; reg [15:0] xask, yask; reg [2:0] ctl; reg [1:0] high0, high1;
+  reg pend, dirty, offd, lpend; reg [7:0] xlo, ylo; reg [15:0] xask, yask; reg [3:0] ctl; reg [1:0] high0, high1;
   reg [11:0] recno; reg [1:0] part; reg got;
   reg [3:0] rs; reg [15:0] mag; reg neg; reg [8:0] yred;
 
@@ -49,7 +49,7 @@ module scld2_motion (
     6'h06: cpu_rdata = {7'd0, pend};
     6'h1C: cpu_rdata = (part == 2'd0) ? r_q[7:0] : (part == 2'd1) ? r_q[15:8] : {4'd0, r_q[17], r_q[16], 2'd0};
     6'h1D: cpu_rdata = {6'd0, cur ? high1 : high0};
-    6'h24: cpu_rdata = {5'd0, ctl};
+    6'h24: cpu_rdata = {4'd0, ctl};
     6'h28: cpu_rdata = xask[7:0];
     6'h29: cpu_rdata = xask[15:8];
     6'h2A: cpu_rdata = yask[7:0];
@@ -85,10 +85,10 @@ module scld2_motion (
 `else
   assign flip_pending = dirty;
 `endif
-  assign sp_latch = latch && !gated && !rst && !mode_wr, sp_on = ctl[0], sp_go = ctl[1];
+  assign sp_latch = latch && !gated && !rst && !mode_wr, sp_on = ctl[0], sp_go = ctl[1], sp_all = ctl[3];
   always @(posedge clk) begin
     if (rst || mode_wr) begin
-      pend <= 1'b0; dirty <= 1'b0; offd <= 1'b0; lpend <= 1'b0; xlo <= 8'd0; ylo <= 8'd0; xask <= 16'd0; yask <= 16'd0; ctl <= 3'd0; high0 <= 2'd0; high1 <= 2'd0;
+      pend <= 1'b0; dirty <= 1'b0; offd <= 1'b0; lpend <= 1'b0; xlo <= 8'd0; ylo <= 8'd0; xask <= 16'd0; yask <= 16'd0; ctl <= 4'd0; high0 <= 2'd0; high1 <= 2'd0;
       recno <= 12'd0; part <= 2'd0; got <= 1'b0; rs <= 4'd0; yred <= 9'd0; shown <= 1'b0; xlive <= 9'd0; ylive <= 9'd0;
     end else begin
       if (strobe & reducing) lpend <= 1'b1;
@@ -120,7 +120,7 @@ module scld2_motion (
         if (is46) begin pend <= cpu_wdata[0]; dirty <= 1'b1; end
         if (is5b) begin recno <= 12'd0; part <= 2'd0; end
         if (is5d) begin if (cur) high1 <= cpu_wdata[1:0]; else high0 <= cpu_wdata[1:0]; end
-        if (is64) ctl <= cpu_wdata[2:0];
+        if (is64) ctl <= cpu_wdata[3:0];
         if (is68) xlo <= cpu_wdata;
         if (is6a) ylo <= cpu_wdata;
         if (is69) begin xask <= {cpu_wdata, xlo}; offd <= 1'b1; end

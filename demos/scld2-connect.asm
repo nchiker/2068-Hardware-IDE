@@ -28,6 +28,8 @@ main:   push iy
         ld c,2                  ; part bit 1: the SCLD 2
         call findpart
         jp nz,absent
+        xor a                   ; a black border: in the SCLD 2 modes it is this program's palette entry of the border colour
+        out ($FE),a
 
         ld bc,MODE*256+4
         call setreg
@@ -228,6 +230,12 @@ main:   push iy
         ld hl,s6
         ld de,$4860
         call print
+        ld a,($5C48)            ; BASIC's border again (BORDCR)
+        rrca
+        rrca
+        rrca
+        and 7
+        out ($FE),a
         ld a,$A5
         ld (done),a
         pop iy

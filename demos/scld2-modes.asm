@@ -32,6 +32,8 @@ main:   push iy
         ld c,2                  ; part bit 1: new video
         call findpart
         jp nz,absent
+        xor a                   ; a black border: in the SCLD 2 modes it is this program's palette entry of the border colour
+        out ($FE),a
         ld bc,WSEL*256+0        ; window 0: the whole screen
         call setreg
         ld bc,SLOT5*256+FIRSTBANK
@@ -51,6 +53,12 @@ main:   push iy
         ld bc,SLOT5*256+$FF     ; slot 5 back to the stock machine
         call setreg
         call stock16            ; entries 0-15 back: with the cube's 16-255 that is the palette Reset gives
+        ld a,($5C48)            ; BASIC's border again (BORDCR)
+        rrca
+        rrca
+        rrca
+        and 7
+        out ($FE),a
         ld hl,donemsg
         ld de,$4000
         call print

@@ -24,6 +24,8 @@ main:   push iy
         ld c,2                  ; part bit 1: new video
         call findpart
         jp nz,absent
+        xor a                   ; a black border: in the SCLD 2 modes it is this program's palette entry of the border colour
+        out ($FE),a
 
         call cube               ; give the 256 entries 256 different colours (entry = RRRGGGBB)
         ld bc,MODE*256+2        ; 256 colours: one byte a pixel, 32 lines a bank
@@ -162,6 +164,12 @@ main:   push iy
         call setreg
         ld bc,SLOT5*256+$FF
         call setreg
+        ld a,($5C48)            ; BASIC's border again (BORDCR)
+        rrca
+        rrca
+        rrca
+        and 7
+        out ($FE),a
         ld hl,donemsg
         ld de,$4000
         call print

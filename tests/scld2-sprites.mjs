@@ -192,6 +192,35 @@ for (const painting of [true, false]) {
   q.nextFrame(); q.nextFrame();
   check('two sprites wholly in the lower screen (lines 176-191) touch nothing', q.asked().every((b) => b === 0));
 }
+// $64 bit 3: sprites on the whole picture, the lower screen too
+for (const [mode, lines, narrow] of [[2, 192, true], [6, 384, false]]) {
+  const k = chip(), low = lines - 8, where = `mode ${mode}`;
+  k.w(VID.mode, mode); k.shape(0, solid(5));
+  const shown = () => k.at(low, 100, narrow) === k.colour(5);
+  k.sprite(0, 100, lines - 16, 0); k.nextFrame(); k.nextFrame();
+  check(`${where}: without bit 3 a sprite in the lower screen does not show`, !shown());
+  k.w(SPRITE.control, 9);
+  check(`${where}: $64 reads back bit 3`, k.r(SPRITE.control) === 9);
+  k.nextFrame();
+  check(`${where}: with bit 3, latched at line 39, it shows`, shown());
+  k.w(SPRITE.control, 11); k.nextFrame(); k.nextFrame();
+  check(`${where}: "go" clears bit 1 and keeps bit 3`, k.r(SPRITE.control) === 9 && shown());
+  k.w(SPRITE.control, 1); k.nextFrame(); k.nextFrame();
+  check(`${where}: bit 3 off again: gone`, !shown());
+  k.w(SPRITE.control, 9); k.w(VID.mode, mode);
+  check(`${where}: a mode write clears $64`, k.r(SPRITE.control) === 0);
+}
+// the touch pass in the lower screen reads the background with no view offset
+{
+  const k = chip();
+  k.w(VID.mode, 2); k.shape(0, solid(5));
+  k.c.ram.fill(0, 0, 49152);
+  k.c.ram[180 * 256 + 105] = 3;                                          // a pixel of the lower screen under the sprite
+  k.w(XOFF, 40); k.w(XOFF + 1, 0); k.w(XOFF + 2, 30); k.w(XOFF + 3, 0);
+  k.sprite(0, 100, 176, 0); k.w(SPRITE.control, 11);
+  k.nextFrame(); k.nextFrame(); k.asked(); k.nextFrame();
+  check('bit 3: a sprite in the lower screen touches the pixel really under it, whatever the view offset', backBit(k.asked(), 0) === 1);
+}
 // 16 colours: $63 is compared by its low 4 bits
 {
   const k = chip();

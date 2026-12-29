@@ -72,10 +72,10 @@ module scld2_conn #(parameter [31:0] VALID = 32'h00075DFE, parameter UCODE = "ou
   wire m_own, mo_re, mo_we; wire [12:0] mo_addr; wire [17:0] mo_d;
   scld2_motion u_motion (.clk(clk), .rst(rst), .mode_wr(mode_wr), .mode(mode), .cpu_req(c_req & ~e_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata),
     .cur(set), .drawn(drawn), .busy(e_busy | sw_act), .run(run), .r_hold(r_hold), .sw_act(sw_act), .cpu_hit(m_hit), .cpu_ack(m_ack_c), .cpu_wait(m_wait_c), .cpu_rdata(m_rdata_c), .latch_tick(latch_tick),
-    .m_own(m_own), .m_addr(mo_addr), .m_re(mo_re), .m_we(mo_we), .m_d(mo_d), .r_q(r_q), .shown(shown), .xlive(xlive), .ylive(ylive), .flip_pending(flip_pend), .sp_latch(sp_latch), .sp_on(sp_on), .sp_go(sp_go));
+    .m_own(m_own), .m_addr(mo_addr), .m_re(mo_re), .m_we(mo_we), .m_d(mo_d), .r_q(r_q), .shown(shown), .xlive(xlive), .ylive(ylive), .flip_pending(flip_pend), .sp_latch(sp_latch), .sp_on(sp_on), .sp_go(sp_go), .sp_all(sp_all));
   // ---- the sprites (R2)
   scld2_spr u_spr (.clk(clk), .rst(rst), .mode(mode), .mode_wr(mode_wr), .cpu_req(c_req & ~e_hit), .cpu_we(c_we), .cpu_reg(c_reg), .cpu_wdata(c_wdata), .cpu_hit(s_hit), .cpu_ack(s_ack), .cpu_wait(s_wait), .cpu_rdata(s_rdata),
-    .sp_latch(sp_latch), .sp_on(sp_on), .sp_go(sp_go), .frame_tick(frame_tick), .s_valid(s_valid), .s_line(s_line), .s_col(s_col),
+    .sp_latch(sp_latch), .sp_on(sp_on), .sp_go(sp_go), .sp_all(sp_all), .frame_tick(frame_tick), .s_valid(s_valid), .s_line(s_line), .s_col(s_col),
     .lb_rd(lb_rd), .lb_ra(lb_ra), .lb_clr(lb_clr), .lb_q(lb_q), .lb_q2(lb_q2), .lb_hide(lb_hide), .bg_live(bg_live), .bg_set(bg_set), .bg_num(bg_num), .q_req(q_req), .q_done(q_done), .q_we(q_we), .q_idx(q_idx), .q_d(q_d), .q_n(q_n), .q_m(q_m),
     .sp_t(sp_t), .sp_b(sp_b), .sp_line(sp_line), .sp_rt(sp_rt), .clk_sd(clk_sd), .sp_rwe(sp_rwe), .sp_wa(sp_wa), .sp_rd(sd_rd), .act(sp_act), .unfin(sp_unfin));
   // ---- the records: port A is the engine's, or scld2_motion's while the engine is stopped ($5C); port B is the display's
