@@ -8,7 +8,7 @@ Both programs passed on the board (the owner, 2026-12-27, flash release build). 
 ## Mouse, border, lower-screen sprites (2026-12-29)
 
 **Passed on the board (the owner, 2026-12-29);** the unplug and no-mouse checks were not tried, nor a Pi 400. From the repo folder.
-Keep this order: unplugging the Tang loses a RAM load, and the flash image has no mouse ports.
+Keep this order: unplugging the Tang loses a RAM load.
 
 1. Tang on the computer's USB, hold S1 2 s for the menu, send both files:
    - `node tools/fpga-send.mjs demos/mouse.tap --as MOUSE.TAP`
@@ -36,7 +36,7 @@ Keep this order: unplugging the Tang loses a RAM load, and the flash image has n
    `P`, then for each `IN`: Alt once and Ctrl+I, then the number: `PRINT IN 64479, IN 65503, IN 64223`.
    No mouse: 255 255 255. Mouse not moved: 254 254 255 (the third on the next line).
 
-Going back: unplug and replug (flash still holds `watch2-release.fs`). Old keys-only Pico file:
+The mouse build is in flash since the check passed. Going back: write `out/board-session/watch2-release.fs` to flash. Old keys-only Pico file:
 `out/pico/release/pico_bridge.ino.uf2`. If no mouse is seen, the Pico's debug text (GP4, 115200) says what mounted.
 
 ## Put the files on the card
