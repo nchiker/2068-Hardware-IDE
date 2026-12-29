@@ -185,7 +185,7 @@ door. A program's own timing loops run fast: stated as a limit. Interrupts and f
 | Thing | Users | Rule |
 |---|---|---|
 | Ports | stock: `$F4`, `$F5`, `$F6`, `$FF`, even ports; new: `$27`, `$2F` only | no new ports. `$27`/`$2F` checked on both real 2068s (2026-12-01, `ACCURACY.md`): empty, but one machine pulls bit 7 low on `$27` reads |
-| Registers | `$00-$0F` machine, speed; `$10-$1F` memory; `$20-$2F` keyboard; `$30-$37` commands, doors; `$38-$3F` memory; `$40-$7F` video; `$80-$9F` sound; `$A0-$BF` pins, clock, temperature; `$C0-$CF` storage; `$D0-$DF` network; `$E0-$EF` I2C, SPI, serial, mouse; `$F0-$FF` DMA | a register claimed twice is refused (built) |
+| Registers | `$00-$0F` machine, speed; `$10-$1F` memory; `$20-$2F` keyboard; `$30-$37` commands, doors; `$38-$3F` memory; `$40-$7F` video; `$80-$9F` sound; `$A0-$BF` pins, clock, temperature; `$C0-$CF` storage; `$D0-$DF` network; `$E0-$EF` I2C, SPI, serial (the mouse has its own read-only ports, low byte `$DF`, not registers); `$F0-$FF` DMA | a register claimed twice is refused (built) |
 | Select port `$27` | ROM, programs, interrupt code | interrupt code puts it back; doors put it back for the ROM, commands and errors |
 | Chunks 0-1 | stock or video ROM, `$F4`, cartridges, memory slots | video ROM all or nothing (2.1) |
 | Slot 1 | memory slot, command banks, screen bank | order in 2.3 |

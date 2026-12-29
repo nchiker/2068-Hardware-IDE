@@ -23,7 +23,7 @@ export const REGISTER_MAP = {
   6: { name: 'commands and doors', ranges: [[0x30, 0x37]] },
   7: { name: 'storage', ranges: [[0xC0, 0xCF]] },
   8: { name: 'network', ranges: [[0xD0, 0xDF]] },
-  9: { name: 'I2C, SPI, serial, mouse', ranges: [[0xE0, 0xEF]] },
+  9: { name: 'I2C, SPI, serial', ranges: [[0xE0, 0xEF]] },
 };
 
 // part: { name, bit (in $04-$07), registers: [first, last], moreRegisters: [[first, last]...] if any,

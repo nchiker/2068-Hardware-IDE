@@ -9,6 +9,7 @@ import { pasteChords, keyWait, createPaste } from './paste.js';
 import { openStore } from './store.js';
 import { createLab, machineName, DEMOS } from './lab.js';
 import { createPretendPi } from '../core/pretend-pi.js';
+import { createMouseCapture } from './mouse-capture.js';
 import { createBridgeHost, RELEASED } from './bridge-host.js';
 import { createDiskHost, indexedBacking, bridgeBacking, CAP_BYTES } from './disk-host.js';
 import { createWebHost, webUrl } from './web-host.js';
@@ -42,6 +43,7 @@ const frameCanvas = document.createElement('canvas'), frameContext = frameCanvas
 frameCanvas.width = canvas.width; frameCanvas.height = canvas.height;
 
 let machine, keyboard, image, bundledRoms, store, sfx = null;
+let capture = null;                       // the PC's mouse as the 2068's (app/mouse-capture.js)
 let paused = false, typing = [], typingWait = 0, joyHeld = new Set();
 let pasting = null;                       // { job: from createPaste, skipped: note for the status line } while text is typed in
 // The Keys demo needs the arrows: joystick mode is set aside while it runs, and the person's setting is not changed.
@@ -115,6 +117,8 @@ function buildMachine() {
   machine = machineFor({ ...settings.slots, speed: runningSpeed(settings.slots.speed, cap) }, roms, { piHost, storageHost: diskHost, netHost: webHost });
   if (files.cartridge) machine.insertCartridge(files.cartridge.bytes);
   if (files.tape) machine.tape.insert(files.tape.bytes);
+  // A computer with a mouse plugs it into a machine that has the ports; a touch screen alone leaves it "no mouse".
+  if (matchMedia('(any-pointer: fine)').matches) machine.added?.mouse?.plug();
   if (sfx) machine.sound.listen(sfx.context.sampleRate);
   keyboard = createPcKeyboard(machine.keyboard.matrix, { type: typeKeys, profile: profile(), device: machine.keyboard,
     takesF5: () => Boolean(document.fullscreenElement) || matchMedia('(display-mode: fullscreen)').matches });   // the kiosk is the latter
@@ -851,6 +855,7 @@ const TYPING_ONLY = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'OS'
 function setLabOpen(on) {
   if (!document.body.classList.contains('appliance')) return;
   document.body.classList.toggle('labopen', on);
+  if (on) capture?.release();
   $('f9-hint').hidden = true;
   if (on) { releaseKeys(); $('load').focus(); if (system && !system.known) system.start(); } else returnKeyboard();
 }
@@ -865,6 +870,7 @@ function wireControls() {
     // whole lab over the 2068 and hides it again.
     if (e.key === 'F9') {
       e.preventDefault();
+      capture?.release();
       if (document.body.classList.contains('appliance')) setLabOpen(!document.body.classList.contains('labopen'));
       else if (inControls) returnKeyboard(); else $('load').focus();
       return;
@@ -910,6 +916,9 @@ function wireControls() {
   new ResizeObserver(() => present()).observe($('tv'));
   // Clicking the picture gives the keyboard to the 2068.
   $('stage').addEventListener('pointerdown', returnKeyboard);
+  capture = createMouseCapture({ doc: document, element: $('stage'), mouse: () => machine?.added?.mouse ?? null, say,
+    allowed: () => !document.body.classList.contains('labopen') });
+  $('stage').addEventListener('click', () => capture.click());
   $('message').addEventListener('click', () => $('message').classList.toggle('open'));
   $('message').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('message').classList.toggle('open'); } });
   $('ask-yes').addEventListener('click', () => answer(true));

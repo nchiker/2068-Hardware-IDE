@@ -112,7 +112,7 @@ Proposed order, not yet agreed: memory, storage, network.
 | Storage (SD card, USB drives) | **registers `$C0-$CF` built (E1, `STORAGE.md`); the bridge's folder built (E2, `--files DIR`), mounted and written on a Pi 400 (2026-12-07)** | files in **one folder only**, never the whole disk; the owner's typed `SAVE` and a power cycle not tried on a Pi 400 |
 | Network (Ethernet, Wi-Fi) | built (N4, `NETWORK.md`; on the card switched by the lab's System tab, T1); the System tab's Wi-Fi join and Update tried on a Pi 400 (2026-12-10) | the owner agreed to channels (2026-12-08): off until switched on outside BASIC |
 | Bluetooth | not planned | pads and keyboards paired in Pi OS should appear as ordinary ones [assumption] |
-| Mouse | not built | position and button registers, from the browser |
+| Mouse | built in the lab (not tried on a Pi 400) | ports `$FBDF` x, `$FFDF` y, `$FADF` buttons, from the browser's pointer (`MOUSE_BORDER_SPRITES_PLAN.md` 2) |
 
 ## Motion (step F)
 Two pictures, the view offset and sprites are chip features, so a 2068 program on a Pi 400 gets the same words as in the browser; nothing about them is Pi-only. **Not tried on a Pi 400.** The simulator's work for them (Node): a mode 6 frame is 1.9 ms plain, 1.35 with an offset, 2.2 with 16 sprites and 3.1 with 64; the touch pass 0.8 ms; a copy of a whole picture 0.6 ms. The Pi's measured mode 6 frame (4.8 ms) is 2.5 times the laptop's, so a frame with 64 sprites is expected at about 8 ms of 16.6 (a guess, I). The top speeds stay optional: at 8x the machine already runs at 0.8x on the Pi. `app/speed.html` has rows for the offset, 16 and 64 sprites, the touch pass and a picture copy, written to run on a Pi 400 and **not run on one**.

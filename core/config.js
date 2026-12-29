@@ -13,6 +13,7 @@ import { createMapper, BANK_SIZE } from './mapper.js';
 import { createScld2 } from './scld2.js';
 import { createDmaPart } from './dma.js';
 import { createKeysPart } from './keyboard.js';
+import { createMouse } from './mouse.js';
 import { createCommandHardware } from './command-hw.js';
 import { createDoors } from './doors.js';
 import { createVideoRom } from './video-rom.js';
@@ -128,7 +129,7 @@ export function machineFor(slots, roms, { piHost, storageHost, netHost, commandR
 
 // The new parts of a machine, fitted one way for the lab and the tests alike (docs/MACHINE_PLAN.md, section 3).
 // scld: the stock video chip, which the SCLD 2 wraps. Returns the bus devices, in slot order (a later one wins
-// memory), and added = { memory, video, commands, doors, storage, net, sound2, dma, keys }, each null when not fitted. Every part fitted is a
+// memory), and added = { memory, video, commands, doors, storage, net, sound2, dma, keys, mouse }, each null when not fitted. Every part fitted is a
 // register part, so the door part's start-up reset (NEW) resets all of them.
 // videoRom: { image, bank, bigBanks, table, keepOn } (rom-video/build.mjs), or null.
 export function fitNewParts({ scld, sound = null, keyboard = null, banks = 0, scld2 = false, commandRom = null, pi = null, videoRom = null, storage, net }) {
@@ -137,7 +138,7 @@ export function fitNewParts({ scld, sound = null, keyboard = null, banks = 0, sc
   // *save/*load "name" screen keep a tape header and a picture's colours there).
   const memory = banks || video || commandRom ? createMapper({ banks, video, commandRom, systemBanks: commandRom ? 1 : 0 }) : null;
   const parts = [memory, video, pi].filter(Boolean);
-  if (!parts.length && !commandRom && !videoRom) return { devices: [], added: { memory: null, video: null, commands: null, doors: null, storage: null, net: null, videoRom: null, sound2: null, dma: null, keys: null } };
+  if (!parts.length && !commandRom && !videoRom) return { devices: [], added: { memory: null, video: null, commands: null, doors: null, storage: null, net: null, videoRom: null, sound2: null, dma: null, keys: null, mouse: null } };
   let ports = null;
   // The second AY comes with the command hardware too: quiet at every report and at start-up (core/sound.js).
   const second = commandRom && sound ? sound.secondChip() : null;
@@ -165,11 +166,13 @@ export function fitNewParts({ scld, sound = null, keyboard = null, banks = 0, sc
   // So do the new keys' registers (core/keyboard.js): every report puts their stock presses back.
   const keys = commandRom && keyboard ? createKeysPart(keyboard) : null;
   if (keys) { parts.push(keys); doors.add({ at: [REPORT_PATH], home: 0b01, fn: () => keys.reset() }); }
+  // The mouse's ports come with the added parts too (core/mouse.js). Not a register part: a reset keeps its position.
+  const mouse = commandRom ? createMouse() : null;
   ports = createHardwarePorts(parts);
   // Memory: the mapper, then the video ROM over chunks 0-1, then the command hardware (its door patch goes over
   // whichever HOME is there). The door part last (it wraps the bus).
-  const devices = [memory, home2, commands, ports, doors].filter(Boolean);
-  return { devices, added: { memory, video, commands, doors, storage: files, net: network, startup: doors, videoRom: home2, sound2: second, dma, keys } };
+  const devices = [memory, home2, commands, ports, mouse, doors].filter(Boolean);
+  return { devices, added: { memory, video, commands, doors, storage: files, net: network, startup: doors, videoRom: home2, sound2: second, dma, keys, mouse } };
 }
 
 // Does the stock ROM still reach the same screen on this machine? Found out by booting it. It is written as a
