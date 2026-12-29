@@ -421,7 +421,9 @@ LeapNext: `WINDOW` (6.2). Protecting an open window from window 0 was tried on t
 | `$61` | its record: x (2 bytes), y (2), shape, flags (0 visible, 1 mirror, 2 upside down), 2 spare |
 | `$62` | see-through colour |
 | `$63` | background colour (for "touched the picture") |
-| `$64` | bit 0 sprites shown, bit 1 go (show the changes together), bit 2 change with the next picture flip |
+| `$64` | bit 0 sprites shown, bit 1 go (show the changes together), bit 2 change with the next picture flip, bit 3 sprites over the lower screen too (in the source; not in the download above) |
+
+In modes 1-6 the border is palette entry 0-7, the stock border's colour number (in the source; not in the download above).
 
 Touches are found dot by dot as the screen is shown. Question `$83` gives 8 bytes "touched a sprite" and 8 "touched the picture", then clears them.
 
@@ -495,6 +497,7 @@ Tapes in `demos/`, run in CLASSIC + * COMMANDS. The card download has four of th
 | `scld2-flip.tap` | second picture, smooth scroll, animation, FLASH |
 | `scld2-sprites.tap` | 64 sprites, mirroring, touching, 16 a line, a speed test |
 | `scld2-speed.tap` | drawing times |
+| `mouse.tap` | a sprite pointer on the whole picture, the buttons and the border, the three ports, what reading them costs (not in the download above) |
 | `scld2-picture.tap` | a saved picture: `*load "" screen` |
 
 ## 6. LeapNext

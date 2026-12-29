@@ -194,6 +194,7 @@ const TESTS = {
   'added': test([...MACHINE, ...tapes('scld2-colours'), 'tests/memory-banks.tap']),
   // The mouse ports, and the page's pointer capture (docs/MOUSE_BORDER_SPRITES_PLAN.md, P1).
   'mouse': test([...MACHINE]),
+  'mouse-demo': test([...MACHINE, 'demos/mouse.tap']),
   'page': alone({ ...test([...PAGE, 'keyboard', 'tapes/labtest.tap', 'demos/pi.ts2068.json', 'LICENSE',
     ...tapes('pi-pins', 'scld2-colours', 'memory', 'flipbook', 'video')]), group: BROWSER }),
   'page-speed': alone({ ...test(PAGE), group: BROWSER }),
