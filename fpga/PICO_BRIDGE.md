@@ -133,7 +133,7 @@ Sipeed's picture of the V3920 underside prints other numbers beside some pins (7
 1. Pico alone, no wires: hold BOOTSEL, plug it into the computer, copy `out/pico/rpipico-mouse/pico_bridge.ino.uf2` to the `RPI-RP2`
    drive. The LED then blinks slowly. Unplug.
 2. Both boards unplugged: the three wires. Keyboard into the Pico through a micro-USB OTG adapter.
-3. Tang to the computer; load a debug build (RAM only), then type. Checks as in step 5 below.
+3. Tang to the computer; load the release build (RAM only; a lean debug build does not read pin 71), then type. Checks as in step 5 below.
 
 ### Bench test with the RP2040-Zero
 The owner's Zero already has this firmware (copied 2026-12-21).
