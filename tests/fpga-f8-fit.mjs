@@ -11,6 +11,7 @@ import { createDoors } from '../core/doors.js';
 import { createCommandHardware } from '../core/command-hw.js';
 import { createHardwarePorts } from '../core/hwregs.js';
 import { createKeysPart } from '../core/keyboard.js';
+import { createMouse } from '../core/mouse.js';
 import { REPORT_PATH } from '../core/sound.js';
 
 const rom = (n) => new Uint8Array(readFileSync(new URL('../roms/' + n, import.meta.url)));
@@ -39,7 +40,8 @@ export function f8Parts(banks = commandRom, { sound = null, keyboard = null } = 
   extra.doors(doors);
   const commands = createCommandHardware({ mapper, doors });
   ports = createHardwarePorts([commands, extra.second, extra.keys].filter(Boolean)); // $04 = $4C, $10-$17 read $FF, other unowned registers 0
-  return { mapper, doors, commands, ports, devices: [mapper, commands, ports, doors] };
+  const mouse = createMouse();                                                      // not plugged unless a scenario plugs it: its ports read $FF
+  return { mapper, doors, commands, ports, mouse, devices: [mapper, commands, ports, mouse, doors] };
 }
 
 // Every command bank any machine of this fit was shown (the stock comparisons' cache reads it, as for tests/commands-fit.mjs).
@@ -54,7 +56,7 @@ export default function fit(banks = commandRom) {
       p.mapper.showCommand = (n) => { if (n !== null) shownBanks.add(n); show(n); };
       return p.devices;
     },
-    attach(machine) { machine.added = { memory: p.mapper, commands: p.commands, doors: p.doors, ports: p.ports }; },
+    attach(machine) { machine.added = { memory: p.mapper, commands: p.commands, doors: p.doors, ports: p.ports, mouse: p.mouse }; },
   };
 }
 

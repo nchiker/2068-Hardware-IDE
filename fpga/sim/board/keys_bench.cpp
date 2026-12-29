@@ -90,7 +90,7 @@ int main(int argc, char** argv) {
     else if (cmd == "M") { std::string h; is >> h; pressed = strtoull(h.c_str(), 0, 16); }
     else if (cmd == "Q") {
       uint64_t k = 0; for (int i = 0; i < 40; i++) if (!((m->keys_n >> i) & 1)) k |= 1ull << i;
-      printf("keys=%010llx hid=%u err=%u terr=%u rst=%ld clr=%ld play=%ld stop=%ld dump=%ld tape=%s menu=%ld bad=%ld sel=%s img=%s p71=%u e71=%u nk=%07x\n", (unsigned long long)k, (unsigned)m->hid_cnt, (unsigned)m->err_cnt, (unsigned)m->tape_err_cnt, rst_max, n_clr, n_play, n_stop, n_dump, tape.c_str(), n_menu, n_bad, sels.c_str(), img.c_str(), (unsigned)m->hid1_cnt, (unsigned)m->err1_cnt, (unsigned)m->newkeys);
+      printf("keys=%010llx hid=%u err=%u terr=%u rst=%ld clr=%ld play=%ld stop=%ld dump=%ld tape=%s menu=%ld bad=%ld sel=%s img=%s p71=%u e71=%u nk=%07x ms=%02x%02x%02x\n", (unsigned long long)k, (unsigned)m->hid_cnt, (unsigned)m->err_cnt, (unsigned)m->tape_err_cnt, rst_max, n_clr, n_play, n_stop, n_dump, tape.c_str(), n_menu, n_bad, sels.c_str(), img.c_str(), (unsigned)m->hid1_cnt, (unsigned)m->err1_cnt, (unsigned)m->newkeys, (unsigned)(0xFC | m->ms_btn), (unsigned)m->ms_x, (unsigned)m->ms_y);
       rst_max = 0; n_clr = n_play = n_stop = n_dump = 0; n_menu = n_bad = 0; tape.clear(); img.clear(); sels.clear();
     }
   }

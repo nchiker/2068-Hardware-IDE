@@ -10,6 +10,7 @@ import { createDoors } from '../core/doors.js';
 import { createCommandHardware } from '../core/command-hw.js';
 import { createHardwarePorts } from '../core/hwregs.js';
 import { createDmaPart } from '../core/dma.js';
+import { createMouse } from '../core/mouse.js';
 import { soundAndKeys } from './fpga-f8-fit.mjs';
 
 const rom = (n) => new Uint8Array(readFileSync(new URL('../roms/' + n, import.meta.url)));
@@ -29,7 +30,8 @@ export function f9Parts(scld, banks = commandRom, { sound = null, keyboard = nul
   const commands = createCommandHardware({ mapper, doors });
   const dma = WITH_DMA ? createDmaPart({ scld, mapper, video: null }) : null;
   ports = createHardwarePorts([mapper, commands, extra.second, dma, extra.keys].filter(Boolean));                              // fitNewParts' order: memory, (video), (pi), commands, ..., dma
-  return { mapper, doors, commands, dma, ports, devices: [mapper, commands, ports, doors] };
+  const mouse = createMouse();                                                      // as the F8 fit: not plugged
+  return { mapper, doors, commands, dma, ports, mouse, devices: [mapper, commands, ports, mouse, doors] };
 }
 
 // Every command bank any machine of this fit was shown (the stock comparisons' cache reads it, as for tests/commands-fit.mjs).
@@ -42,7 +44,7 @@ export default function fit(banks = commandRom) {
   return {
     extra: [],
     video(scld, sound, keyboard) { p = f9Parts(scld, banks, { sound, keyboard }); watch(p.mapper); return p.devices; },
-    attach(machine) { machine.added = { memory: p.mapper, commands: p.commands, doors: p.doors, ports: p.ports, dma: p.dma }; },
+    attach(machine) { machine.added = { memory: p.mapper, commands: p.commands, doors: p.doors, ports: p.ports, dma: p.dma, mouse: p.mouse }; },
   };
 }
 

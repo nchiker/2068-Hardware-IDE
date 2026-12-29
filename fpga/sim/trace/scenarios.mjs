@@ -16,7 +16,7 @@ import { storeMixSetup, storeRegsSetup, storeLoadSetup, storeSaveSetup, storeRam
 import { sc4Setup, spaceAt, DEMO_KEYS, R4_EVENTS } from './scenarios-scld2.mjs';
 import { cartSetup } from './scenarios-cart.mjs';
 
-export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-limit', 'gw-store', 'gw-store-w', 'gw-io', 'gw-im2', 'gw-im2-off', 'gw-ret', 'gw-ret3', 'gw-home', 'gw-leave', 'gw-leave31', 'gw-ret6', 'gw-ret-f4', 'gw-tape', 'gw-tape-b', 'gw-tape-f4', 'gw-tape-ff', 'gw-store-f4', 'gw-boot-fill'];
+export const SCENARIO_NAMES = ['boot', 'int-mix', 'dd13', 'bitk1', 'bitk5', 'paging', 'modes', 'raster', 'contend', 'intoff', 'keys', 'ay', 'boot-leap', 'gw-regs', 'gw-mouse', 'gw-mouse-stock', 'gw-limit', 'gw-store', 'gw-store-w', 'gw-io', 'gw-im2', 'gw-im2-off', 'gw-ret', 'gw-ret3', 'gw-home', 'gw-leave', 'gw-leave31', 'gw-ret6', 'gw-ret-f4', 'gw-tape', 'gw-tape-b', 'gw-tape-f4', 'gw-tape-ff', 'gw-store-f4', 'gw-boot-fill'];
 
 // A board with command banks has the storage registers even with no storage program loaded (STORAGE_BRIEF.md 4): through the pair $C1 reads $02 ("error") and $C3 reads 1, on purpose. The lab's fit has no storage
 // part and answers 0, so the fit of every scene here answers as the board does (STORAGE_REDESIGN.md 3.1).
@@ -77,6 +77,7 @@ export function createScenario(name) {
 function setUp(name) {
   // contend: the interrupt request stays up for 60,000 T (not 32) so that an EI late in a frame is acknowledged inside the lines where the contention is (the HDL replays the INT rows, F-29 is for part 4)
   const m = createMachine({ homeRom, exRom, ...(name === 'contend' ? { irqHold: CONTEND_IRQ_HOLD } : {}) });
+  if (name === 'gw-mouse-stock') return gwMouseProgram(m);      // the stock machine: the ports read $FF
   if (name === 'gw-regs-stock') return gwRegsProgram(m);      // the same program on the stock machine (no banks fitted: nothing of F8 answers)
   if (name.startsWith('f9-door:')) return gwDoorSetup(name.slice(8), true);      // F9 end review: the typed words on the F9 fit (F10 part 1)
   if (name.startsWith('f9-tap:')) return f9TapSetup(name.slice(7));
@@ -428,6 +429,12 @@ function gwSetup(name) {
   const lnUrl = new URL('../../../roms/' + 'leapnext-banks.bin', import.meta.url), ln = existsSync(lnUrl) ? new Uint8Array(readFileSync(lnUrl)) : null;      // joined, so that tests/run.mjs does not count it for every unit that imports this file: only fpga-gw-regs uses it, and names it
   const m = f8Machine('classic-f8', name === 'gw-regs-ln' ? { banks: ln } : {});      // gw-regs-ln: LeapNext's command banks (7) instead of commands.bin's (5): the bank file is not in git when absent
   if (name === 'gw-regs' || name === 'gw-regs-ln') return gwRegsProgram(m);
+  if (name === 'gw-mouse') {      // a mouse plugged and moved: the bytes are GW_MOUSE, which the bench holds (--mouse)
+    const mouse = m.added.mouse;
+    mouse.plug(); mouse.move((GW_MOUSE.x - 0xFE) & 0xFF, 0xFE - GW_MOUSE.y);      // x wraps: 20 to the right
+    mouse.buttons(true, false);
+    return gwMouseProgram(m);
+  }
   if (name === 'gw-leave' || name === 'gw-leave31') return gwLeaveProgram(m, name === 'gw-leave');
   if (['gw-ret', 'gw-ret3', 'gw-ret6', 'gw-ret-f4', 'gw-home'].includes(name)) return gwRetProgram(m, name);
   if (name.startsWith('gw-tape')) return gwTapeProgram(m, name);
@@ -470,6 +477,20 @@ function gwLimitProgram(m) {
   }
   items.push({ jp: 'loop' });
   const { bytes } = assemble(0x8000, items);
+  poke(m, 0x8000, bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
+  return m;
+}
+// gw-mouse (docs/MOUSE_BORDER_SPRITES_PLAN.md 2.4): the three mouse ports through IN A,(n) and IN r,(C), with high bytes inside and outside the contended range, every combination of A8 and A10, and writes (not taken).
+export const GW_MOUSE = { x: 0x12, y: 0xC0, buttons: 0xFD };                                   // left held
+export const GW_MOUSE_BENCH = ((GW_MOUSE.y << 10) | (GW_MOUSE.x << 2) | (GW_MOUSE.buttons & 3)).toString(16);   // --mouse
+export const GW_MOUSE_HIGHS = [0xFB, 0xFF, 0xFA, 0xFE, 0xF9, 0x00, 0x01, 0x04, 0x05, 0x40, 0x41, 0x44, 0x45, 0x7F];
+function gwMouseProgram(m) {
+  const items = ['loop:']; let n = 0;
+  const res = () => Z.ldNNA(0xA000 + (n++));
+  const pad = (j) => Array.from({ length: j }, () => Z.ldA(0));
+  GW_MOUSE_HIGHS.forEach((hi, i) => items.push(pad(i & 3), Z.ldA(hi), Z.inAN(0xDF), res(), Z.ldBC((hi << 8) | 0xDF), [0xED, 0x78], res(), Z.ldA(0x55), Z.outNA(0xDF), [0xED, 0x79]));
+  items.push(Z.ldA(0xFB), Z.inAN(0xDB), res(), { jp: 'loop' });                               // a port nothing claims
+  const { bytes } = assemble(0x8000, items.flatMap((x) => (Array.isArray(x) && Array.isArray(x[0]) ? x : [x])));
   poke(m, 0x8000, bytes); setState(m, { pc: 0x8000, sp: 0xFF00, im: 1 });
   return m;
 }

@@ -18,7 +18,8 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   input  [2:0] pl_border, input pl_mic, input pl_spk, input [7:0] pl_frames, input pl_req,
   input  pl_ayw_en, input pl_ayw_sel, input [7:0] pl_ayw_val,
   input  bd_we, input [13:0] bd_addr, input [7:0] bd_din, output [7:0] bd_q,
-  input  net_rx, output net_tx                                                // the network's serial line (ts_net): the bench drives it high, or its pretend helper answers (--net)
+  input  net_rx, output net_tx,                                               // the network's serial line (ts_net): the bench drives it high, or its pretend helper answers (--net)
+  input  [17:0] bs_ms_n                                                       // the mouse's held bytes (ts_keys in the board), inverted so that an undriven bench has no mouse: {y, x, buttons}, --mouse
 `ifdef BOARD_VIDEO
   // the picture (F5 part 3): the doubler on clk_pix
   , input clk_pix, input run_pix, output [9:0] tmds_r, output [9:0] tmds_g, output [9:0] tmds_b, output [7:0] slip,
@@ -76,7 +77,8 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
 `else
   assign snd_sel = 1'b0; assign snd_q = 8'd0;
 `endif
-  assign xio_sel = rc_xsel | gw_sel | st_sel_c | nt_sel | snd_sel; assign xio_q = snd_sel ? snd_q : st_sel_c ? st_q_c : nt_sel ? nt_q : gw_sel ? gw_q : rc_xq;                           // F8 (2.2): the romctl's outside ports (BOOT) and the gateway's pair (RUN) share the interface
+  wire ms_sel; wire [7:0] ms_q; wire [17:0] ms_b = ~bs_ms_n;
+  assign xio_sel = rc_xsel | gw_sel | st_sel_c | nt_sel | snd_sel | ms_sel; assign xio_q = snd_sel ? snd_q : st_sel_c ? st_q_c : nt_sel ? nt_q : gw_sel ? gw_q : ms_sel ? ms_q : rc_xq;                           // F8 (2.2): the romctl's outside ports (BOOT) and the gateway's pair (RUN) share the interface
 `ifdef BOOT_RUN
   // F9 (M2): the board's fit byte (ts_top.v FIT0_V: $CC | memory part $01 | SCLD 2 $02 | DMA $10); the bench has it too (M2)
   ts_romctl #(.TOP(TOP), .BOOT0(1), .LOADER_SERIAL(LOADER_SERIAL), .FIT0(
@@ -172,6 +174,7 @@ module board_machine_top #(parameter TOP = 3, BOOT_F0="out/fpga/boot/boot0.hex",
   // ---- storage S2 (fpga/STORAGE_BRIEF.md): the registers $C0-$CF and the hidden entry of the storage program
   wire [7:0] st_wpage;                                                                              // m:: the page of the storage program's window
   wire v_start, v_take, vsub, vwin, vint, st_bsel, st_bwe, st_bbusy, v_go; wire [7:0] vbyte, st_bq, st_bwd; wire [10:0] st_bra, st_bwa;
+  ts_mouseport u_mouse(.on(gw_on && !vis), .a(a_o), .btn(ms_b[1:0]), .x(ms_b[9:2]), .y(ms_b[17:10]), .sel(ms_sel), .q(ms_q));
   ts_storage u_store(.clk(clk), .rst(rst_eff), .forget(g_forget), .on(gw_on || bs_stor), .loaded(rc_stor), .force_v(bs_vforce || nt_trap), .reg_sel(g_sel),
     .v_start(v_start), .v_take(v_take), .a(a_o), .line(vline), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
     .vis(vis), .wpage(st_wpage), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .sel(st_sel_c), .q(st_q_c), .bsel(st_bsel), .b_ra(st_bra), .b_q(st_bq), .b_we(st_bwe), .b_wa(st_bwa), .b_wd(st_bwd), .b_busy(st_bbusy), .go(v_go));

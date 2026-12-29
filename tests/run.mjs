@@ -332,6 +332,9 @@ const TESTS = {
   'fpga-f8-fit': test(['tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin', 'fpga/rtl/board/ts_doors.v'], ['fit'], 'fpga-gw'),   // ts_doors.v: the door-address set-equality reads it by a built path (F8 end review E2)
   'fpga-f8-speed': test(['tests/fpga-f8-fit.mjs', 'tests/commands-lib.mjs', 'demos/gateway.bas', 'demos/basic-tape.mjs', 'core', 'roms/commands.bin', ...VIDEO_ROM], ['speed'], 'fpga-gw'),
   'fpga-gw-regs': test([...GW_HDL, ...LEAPNEXT], ['regs'], 'fpga-gw'),
+  // The mouse (P3): frames into ts_keys, release and debug; and the CPU's reads of its three ports on the board machine.
+  'fpga-mouse-keys': test([...BOARD_HDL, 'tools/fpga-mouse.mjs'], ['keys'], 'fpga-mouse'),
+  'fpga-mouse-ports': test([...GW_HDL, 'tools/fpga-mouse.mjs'], ['ports'], 'fpga-mouse'),
   'fpga-gw-store': test(GW_HDL, ['store'], 'fpga-gw'),
   'fpga-gw-io': test(GW_HDL, ['io'], 'fpga-gw'),
   'fpga-f8-classicx': stepEnd(test([...GW_HDL, 'tests/programs'], ['classicx'], 'fpga-gw')),

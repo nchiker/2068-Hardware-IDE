@@ -99,7 +99,8 @@ module ts_top(input clk27, input clk_ms,
   wire [39:0] keys_n; wire [7:0] kb_row_oe; wire dev_clr, dev_play, dev_stop, dev_dump, tape_valid, tape_ready, dev_menu, dev_sel, img_valid, img_first, img_ready, img_bad; wire [2:0] sel_t; wire [1:0] img_dst; wire [7:0] img_byte; wire [15:0] hid1_cnt; wire [7:0] err1_cnt; wire [7:0] tape_byte; wire [15:0] hid_cnt; wire [7:0] err_cnt, tape_err_cnt;
   wire [27:0] newkeys; wire keys_quiet; wire [9:0] ay2_mix;      // the new keys and the second AY (the gateway)
   wire snd_sel, snd_tx, snd_on, rep_tx; wire [7:0] snd_q;            // files from the PC (ts_send, fpga/SEND.md): boot mode only
-  ts_keys #(.SECOND(`TS_SECOND), .RELEASE(`TS_REL)) u_keys(.quiet(keys_quiet), .newkeys(newkeys), .clk(clk_mach), .rx_dev(key_rx_dev | snd_on), .rx_pico(key_rx_pico), .kb_col(kb_col), .kb_row_oe(kb_row_oe), .keys_n(keys_n), .dev_rst(dev_rst), .dev_clr(dev_clr), .dev_play(dev_play), .dev_stop(dev_stop), .dev_dump(dev_dump),
+  wire [1:0] ms_btn; wire [7:0] ms_x, ms_y, ms_q; wire ms_sel;      // the mouse: ts_keys holds its bytes, ts_mouseport reads them (below)
+  ts_keys #(.SECOND(`TS_SECOND), .RELEASE(`TS_REL)) u_keys(.quiet(keys_quiet), .newkeys(newkeys), .ms_btn(ms_btn), .ms_x(ms_x), .ms_y(ms_y), .clk(clk_mach), .rx_dev(key_rx_dev | snd_on), .rx_pico(key_rx_pico), .kb_col(kb_col), .kb_row_oe(kb_row_oe), .keys_n(keys_n), .dev_rst(dev_rst), .dev_clr(dev_clr), .dev_play(dev_play), .dev_stop(dev_stop), .dev_dump(dev_dump),
     .tape_valid(tape_valid), .tape_byte(tape_byte), .tape_ready(tape_ready), .dev_menu(dev_menu), .dev_sel(dev_sel), .sel_t(sel_t), .dev_spd(dev_spd), .dev_spdv(dev_spdv), .img_valid(img_valid), .img_byte(img_byte), .img_dst(img_dst), .img_first(img_first), .img_ready(img_ready), .img_bad(img_bad),
     .hid_cnt(hid_cnt), .err_cnt(err_cnt), .tape_err_cnt(tape_err_cnt), .hid1_cnt(hid1_cnt), .err1_cnt(err1_cnt));
   genvar ri; generate for (ri = 0; ri < 8; ri = ri + 1) begin : rowz assign kb_row[ri] = kb_row_oe[ri] ? 1'b0 : 1'bz; end endgenerate
@@ -124,7 +125,7 @@ module ts_top(input clk27, input clk_ms,
   wire gw_sel, gw_ov_on, gw_ov_open, gw_pat_on, gw_on, ext_ov, fetch_go, read_go, read_take, intack, io_t1, io_rd_start, io_rd_take; wire [7:0] gw_sel_o; wire [7:0] gw_q, ov_page, di_take, f4_o, g_bank, mem_q; wire mem_hit, st0, st1, mem_forget; wire [15:0] pat_at, pat_tgt, a_o, g_ent; wire [3:0] g_door;
   wire [15:0] cart_on, cart_wr; wire cart_sel; wire [3:0] cart_ix;      // the cartridge (F-223): bank 2 page 236 + {exrom, chunk}
   wire nt_sel, nt_trap, nt_bsel, nt_bwe; wire [7:0] nt_q, nt_bwd; wire [10:0] nt_bra, nt_bwa;      // network E3 (ts_net, below)
-  assign xio_sel = rc_xsel | gw_sel | st_sel_c | snd_sel | nt_sel; assign xio_q = snd_sel ? snd_q : st_sel_c ? st_q_c : nt_sel ? nt_q : gw_sel ? gw_q : rc_xq;
+  assign xio_sel = rc_xsel | gw_sel | st_sel_c | snd_sel | nt_sel | ms_sel; assign xio_q = snd_sel ? snd_q : st_sel_c ? st_q_c : nt_sel ? nt_q : gw_sel ? gw_q : ms_sel ? ms_q : rc_xq;
   wire [23:0] ext_fq; wire ext_fsel;
   localparam SC_TOP = 3;   // W1 (MEMORY_WAIT_DESIGN.md 3.4): the top speed code in SCLD 2 modes 1-6; 3: no cap. For finding faults, not a fallback to ship
   localparam TOP = 3;      // W3 (F-181): the board's top speed, 8x (4X-2: at 4x and 8x each reader of the late byte has its own copy of rd_q and its own multiplexer, fpga/stuck/F10-4x.md; TOP = 1 is F-160's 2x board, built and tested as fpga-spd-top1)
@@ -142,6 +143,7 @@ module ts_top(input clk27, input clk_ms,
   // ---- storage S2 (fpga/STORAGE_BRIEF.md): the registers $C0-$CF and the hidden entry of the storage program
   wire [7:0] st_wpage;                                                                              // m:: the page of the storage program's window
   wire v_start, v_take, vis, vsub, vwin, vint, st_bsel, st_bwe, st_bbusy, v_go; wire [7:0] vbyte, st_bq, st_bwd; wire [10:0] st_bra, st_bwa;
+  ts_mouseport u_mouse(.on(gw_on && !vis), .a(a_o), .btn(ms_btn), .x(ms_x), .y(ms_y), .sel(ms_sel), .q(ms_q));
   ts_storage u_store(.clk(clk_mach), .rst(mrst), .forget(mem_forget), .on(gw_on), .loaded(st_stor), .force_v(nt_trap), .reg_sel(gw_sel_o),
     .v_start(v_start), .v_take(v_take), .a(a_o), .line(vline), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take),
     .vis(vis), .wpage(st_wpage), .vsub(vsub), .vbyte(vbyte), .vwin(vwin), .vint(vint), .sel(st_sel_c), .q(st_q_c), .bsel(st_bsel), .b_ra(st_bra), .b_q(st_bq), .b_we(st_bwe), .b_wa(st_bwa), .b_wd(st_bwd), .b_busy(st_bbusy), .go(v_go));

@@ -40,9 +40,9 @@ export function trace(scenario, frames, prefix, opts = {}) {
   if (opts.stops !== undefined && opts.stops !== 'before' && !after) throw new Error('--stops is before or after');
   const m = createScenario(scenario), info = scenarioInfo(scenario), bus = m.bus, cpu = m.cpu, st = cpu.state, cb = bus.cpuBus;
   if (!v2 && bus.clockDiv !== TICKS_PER_VT) throw new Error('the writer traces the stock machine at 1x only (clockDiv ' + bus.clockDiv + '): version 2 (--ticks) traces other speeds');
-  // the stock machine, or the stock machine plus exactly the F8 fit's four devices (fpga/F8_BRIEF.md 2.1)
-  const F8_FIT = ['added memory', 'command hardware', 'hardware registers', 'doors'];
-  if (!(bus.devices.length === 5 || (bus.devices.length === 9 && F8_FIT.every((nm, i) => bus.devices[5 + i].name === nm)))) throw new Error('the writer traces the stock machine or the stock machine plus the F8 fit only (' + bus.devices.length + ' devices)');
+  // the stock machine, or the stock machine plus exactly the F8 fit's five devices (fpga/F8_BRIEF.md 2.1; the mouse's ports came later)
+  const F8_FIT = ['added memory', 'command hardware', 'hardware registers', 'mouse', 'doors'];
+  if (!(bus.devices.length === 5 || (bus.devices.length === 10 && F8_FIT.every((nm, i) => bus.devices[5 + i].name === nm)))) throw new Error('the writer traces the stock machine or the stock machine plus the F8 fit only (' + bus.devices.length + ' devices)');
   const con = bus.contention, map = bus.map;
   // F9 part 4b: the log of the DMA's display bytes (the JS ticks the picture mask of frames.mjs needs): every scld.beforeWrite made inside the DMA's own write (a go)
   const dmaLog = [];

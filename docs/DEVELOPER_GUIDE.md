@@ -153,6 +153,8 @@ Punctuation keys type their symbol (`*` is Shift+8). The layout is US. On the st
 
 **New keys.** Programs can read them one by one. Registers `$20-$23` hold 1 bit a key while it is held: 0-3 arrows, 4-8 F1-F5, 9 EDIT, 10 DELETE, 11 CAPS LOCK, 12 Page Up, 13 Page Down, 14 GRAPH, 15-16 left and right Alt, 17 right Ctrl, 18-27 `- = [ ] \ ; " , . /`. `$24` bit 0 set stops them pressing stock keys. In Classic+* use `@key(n)`; in a program, `*keys 1` stops them pressing stock keys and `*keys 0` lets them again. In LeapNext use `KEY(n)`. The board types nothing for `[ ] \` or F1-F4 on the stock ROM.
 
+**Mouse** (in the source and the lab; not in the download above, not tried on a board). With CLASSIC + * COMMANDS or LeapNext: `IN 64479` (`$FBDF`) is x, `IN 65503` (`$FFDF`) is y (grows as the mouse moves up), `IN 64223` (`$FADF`) is the buttons, 0 = held (bit 1 left, bit 0 right). All three read 255 with no mouse. x and y wrap at 255; take the change once a frame as -128 to 127. It plugs into the Pico with the keyboard, through one wireless receiver or a hub (neither tried), and needs the new `pico_bridge.uf2`.
+
 ## 4. Hardware features
 
 ### 4.1 What has been tried on a board
