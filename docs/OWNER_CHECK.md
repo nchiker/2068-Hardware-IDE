@@ -7,7 +7,7 @@ Both programs passed on the board (the owner, 2026-12-27, flash release build). 
 
 ## Mouse, border, lower-screen sprites (2026-12-29)
 
-Lab and release build done; **not tried on the board, a Pico with a mouse, or a Pi 400**. From the repo folder.
+**Passed on the board (the owner, 2026-12-29);** the unplug and no-mouse checks were not tried, nor a Pi 400. From the repo folder.
 Keep this order: unplugging the Tang loses a RAM load, and the flash image has no mouse ports.
 
 1. Tang on the computer's USB, hold S1 2 s for the menu, send both files:
