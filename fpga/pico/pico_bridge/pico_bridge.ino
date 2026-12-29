@@ -1,6 +1,6 @@
-// TS2068 Hardware Lab: USB keyboard to FPGA bridge for a Raspberry Pi Pico or an RP2040-Zero. MIT license (the repo's).
+// TS2068 Hardware Lab: USB keyboard and mouse to FPGA bridge for a Raspberry Pi Pico or an RP2040-Zero. MIT license (the repo's).
 // Uses the Adafruit TinyUSB library (MIT) and Adafruit NeoPixel (LGPL-3).
-// Frame and wiring: fpga/PICO_BRIDGE.md. The keyboard plugs into the board's own USB port
+// Frames and wiring: fpga/PICO_BRIDGE.md. The keyboard (and mouse, through one wireless receiver or a hub) plugs into the board's own USB port
 // (native USB host, not PIO USB); power comes in on the 5V pin (Zero) or VBUS, pin 40 (Pico).
 // The Pico also answers the network's serial line (network E3, fpga/NET_WIRE.md) with a pretend machine 2 and a pretend web page, on its second core:
 // GP8 (UART1 TX) to the Tang's pin 53, GP9 (UART1 RX) from the Tang's pin 52, 1,000,000 baud. No Wi-Fi.
@@ -8,6 +8,7 @@
 //        arduino-cli compile -b rp2040:rp2040:waveshare_rp2040_zero:usbstack=tinyusb_host fpga/pico/pico_bridge                       (Zero: keys only)
 
 #include "Adafruit_TinyUSB.h"
+#include "bridge_logic.h"
 #ifdef ARDUINO_RASPBERRY_PI_PICO
 #define PLAIN_LED // one green LED, no colours
 #else
@@ -23,9 +24,7 @@
 
 static const uint8_t DEBUG_TX_PIN = 4; // plain text messages, 115200 (a PIO serial port: UART1 is the network's)
 static const uint32_t BAUD = 115200;
-static const uint8_t KEYS = 6;
-static const uint8_t BOOT_REPORT_LEN = 8;
-static const uint8_t ROLLOVER_ERROR = 0x01;
+static const uint8_t KEYS = bridge::KEYS;
 
 static SerialPIO debugOut(DEBUG_TX_PIN, NOPIN);
 #ifdef PLAIN_LED
@@ -38,9 +37,17 @@ Adafruit_USBH_Host USBHost;
 
 static uint8_t sentModifier = 0;
 static uint8_t sentKeys[KEYS] = {0};
-static uint8_t keyboardAddress = 0; // 0: none
-static uint8_t keyboardInstance = 0;
-static bool needReceive = false;
+
+// The HID interfaces being followed: each with its own receive flag.
+struct Interface {
+  uint8_t address; // 0: the place is free
+  uint8_t instance;
+  uint8_t protocol;
+  bool needReceive;
+};
+static Interface interfaces[bridge::SLOTS];
+static bridge::Keyboards keyboards;
+static bridge::Mouse mouse;
 
 static bool keyDown() {
   bool down = sentModifier != 0;
@@ -56,7 +63,7 @@ static void beginLed() { pinMode(LED_PIN, OUTPUT); }
 
 // Slow blink: waiting for a keyboard. On: keyboard ready. Off: a key is down.
 static void showState() {
-  if (!keyboardAddress) digitalWrite(LED_PIN, (millis() / BLINK_MS) & 1);
+  if (!keyboards.any()) digitalWrite(LED_PIN, (millis() / BLINK_MS) & 1);
   else digitalWrite(LED_PIN, !keyDown());
 }
 #else
@@ -73,7 +80,7 @@ static void showColour(uint8_t red, uint8_t green, uint8_t blue) {
 
 // Green: waiting for a keyboard. Blue: keyboard ready. White: a key is down.
 static void showState() {
-  if (!keyboardAddress) showColour(0, LED_LEVEL, 0);
+  if (!keyboards.any()) showColour(0, LED_LEVEL, 0);
   else if (keyDown()) showColour(LED_LEVEL, LED_LEVEL, LED_LEVEL);
   else showColour(0, 0, LED_LEVEL);
 }
@@ -97,9 +104,20 @@ static void report(uint8_t modifier, const uint8_t *keys) {
   showState();
 }
 
-static void releaseAll() {
-  static const uint8_t none[KEYS] = {0};
-  report(0, none);
+static void reportKeyboards() {
+  uint8_t modifier;
+  uint8_t keys[KEYS];
+  keyboards.merged(modifier, keys);
+  report(modifier, keys);
+}
+
+static void sendMouse(const uint8_t (&frame)[bridge::MOUSE_FRAME_LEN]) {
+  static uint8_t shownButtons = bridge::MOUSE_NONE;
+  Serial1.write(frame, sizeof frame);
+  if (frame[3] != shownButtons) { // movement is too frequent to print
+    shownButtons = frame[3];
+    debugOut.printf("mouse %02x: %02x %02x\r\n", frame[3], frame[4], frame[5]);
+  }
 }
 
 void setup() {
@@ -110,6 +128,9 @@ void setup() {
   debugOut.begin(BAUD);
   debugOut.println("pico_bridge");
   sendFrame(0, sentKeys); // the FPGA may hold keys from before a restart
+  uint8_t frame[bridge::MOUSE_FRAME_LEN];
+  mouse.encode(frame, millis()); // and a mouse position: none yet
+  sendMouse(frame);
   USBHost.begin(0);
 }
 
@@ -118,8 +139,10 @@ void loop() {
 #ifdef PLAIN_LED
   showState(); // keeps the blink going
 #endif
-  if (needReceive && keyboardAddress)
-    needReceive = !tuh_hid_receive_report(keyboardAddress, keyboardInstance);
+  for (Interface &i : interfaces)
+    if (i.address && i.needReceive) i.needReceive = !tuh_hid_receive_report(i.address, i.instance);
+  uint8_t frame[bridge::MOUSE_FRAME_LEN];
+  if (mouse.due(frame, millis())) sendMouse(frame);
 }
 
 #ifdef PLAIN_LED
@@ -142,28 +165,50 @@ void loop1() {
 }
 #endif
 
+static int placeOf(uint8_t address, uint8_t instance) {
+  for (uint8_t n = 0; n < bridge::SLOTS; n++)
+    if (interfaces[n].address == address && interfaces[n].instance == instance) return n;
+  return -1;
+}
+
+// Boot keyboards and boot mice are taken, as many as there are; game pads and interfaces with no boot protocol are not.
 void tuh_hid_mount_cb(uint8_t address, uint8_t instance, uint8_t const *, uint16_t) {
-  if (keyboardAddress || tuh_hid_interface_protocol(address, instance) != HID_ITF_PROTOCOL_KEYBOARD)
-    return; // one keyboard; mice and game pads are not handled yet
-  keyboardAddress = address;
-  keyboardInstance = instance;
-  needReceive = true;
-  debugOut.printf("keyboard at address %u\r\n", address);
-  showState();
+  uint8_t protocol = tuh_hid_interface_protocol(address, instance);
+  if (protocol != HID_ITF_PROTOCOL_KEYBOARD && protocol != HID_ITF_PROTOCOL_MOUSE) return;
+  for (uint8_t n = 0; n < bridge::SLOTS; n++) {
+    if (interfaces[n].address) continue;
+    interfaces[n] = {address, instance, protocol, true};
+    if (protocol == HID_ITF_PROTOCOL_KEYBOARD) keyboards.plug(n);
+    else mouse.plug(n); // its first frame, FF FE FE, goes from the loop
+    debugOut.printf("%s at address %u\r\n", protocol == HID_ITF_PROTOCOL_KEYBOARD ? "keyboard" : "mouse", address);
+    showState();
+    return;
+  }
 }
 
 void tuh_hid_umount_cb(uint8_t address, uint8_t instance) {
-  if (address != keyboardAddress || instance != keyboardInstance) return;
-  releaseAll();
-  keyboardAddress = 0;
-  needReceive = false;
-  debugOut.println("keyboard removed");
+  int n = placeOf(address, instance);
+  if (n < 0) return;
+  bool wasKeyboard = interfaces[n].protocol == HID_ITF_PROTOCOL_KEYBOARD;
+  interfaces[n] = {};
+  if (wasKeyboard) {
+    keyboards.unplug(n);
+    reportKeyboards(); // its keys are let go
+  } else {
+    mouse.unplug(n); // with the last one gone the loop sends FF FF FF
+  }
+  debugOut.println(wasKeyboard ? "keyboard removed" : "mouse removed");
   showState();
 }
 
 void tuh_hid_report_received_cb(uint8_t address, uint8_t instance, uint8_t const *data, uint16_t len) {
-  if (address != keyboardAddress || instance != keyboardInstance) return;
-  // boot report: modifiers, reserved, six usages. A rollover error keeps the last state.
-  if (len >= BOOT_REPORT_LEN && data[2] != ROLLOVER_ERROR) report(data[0], data + 2);
-  needReceive = true;
+  int n = placeOf(address, instance);
+  if (n < 0) return;
+  if (interfaces[n].protocol == HID_ITF_PROTOCOL_KEYBOARD) {
+    keyboards.report(n, data, len);
+    reportKeyboards();
+  } else {
+    mouse.report(n, data, len);
+  }
+  interfaces[n].needReceive = true;
 }

@@ -1,7 +1,7 @@
-// Ours, MIT. Checks what a Pico (or a CH9350 module) sends on its UART: the keyboard frames of fpga/PICO_BRIDGE.md (F-42, F-47), with no FPGA.
+// Ours, MIT. Checks what a Pico (or a CH9350 module) sends on its UART: the keyboard and mouse frames of fpga/PICO_BRIDGE.md (F-42, F-47), with no FPGA.
 //   node tools/ch9350-check.mjs --port /dev/ttyUSB0 [--seconds 60] [--gap-ms 2]
 // Wire a 3.3 V USB-serial adapter's RX to the Pico's GP0 (UART0 TX) and its GND to the Pico's GND. 115,200 8N1. Press keys; each frame is checked and the 2068 keys it gives are printed.
-// Checked per frame: 57 AB header, type 01, 8 bytes, each byte within --gap-ms (default 2) of the one before, reserved byte 0, usages the table knows. A developer frame (57 AB 8x) is an error: the Pico never sends one.
+// Checked per frame: 57 AB header, type 01 (keyboard, 8 bytes) or 03 (our mouse, 3 bytes: buttons x y), each byte within --gap-ms (default 2) of the one before, reserved byte 0, usages the table knows. A developer frame (57 AB 8x) is an error: the Pico never sends one.
 // Gaps are read from the time bytes arrive at this computer: a USB-serial adapter may hold bytes back and show a false slow byte (set its latency timer to 1 ms; adapter behaviour: unknown).
 // The key names come from fpga/gen-keys.mjs, the same table the FPGA has.
 "use strict";
@@ -16,7 +16,7 @@ const hex = (b) => b.toString(16).toUpperCase().padStart(2, '0');
 
 // bytes: [{ t (ms), b }]. Returns one result per frame or fault: { ok, text }. A fault restarts the parser, as ts_keyframe does.
 export function checkBytes(bytes, { gapMs = 2, table = makeTable() } = {}) {
-  const out = []; let st = 0, frame = [], last = 0;
+  const out = []; let st = 0, frame = [], last = 0, need = 8;
   const fault = (m) => { out.push({ ok: false, text: 'BAD  ' + m }); st = 0; frame = []; };
   const finish = () => {
     const mods = frame[0], reserved = frame[1], us = frame.slice(2), notes = [];
@@ -29,19 +29,31 @@ export function checkBytes(bytes, { gapMs = 2, table = makeTable() } = {}) {
     out.push({ ok: true, text: 'ok   57 AB 01 ' + frame.map(hex).join(' ') + '  ->  ' + (keys.length ? keys.join(' + ') : '(no key)') + (notes.length ? '   note: ' + notes.join('; ') : '') });
     st = 0; frame = [];
   };
+  const mouseFrame = () => {
+    const [buttons, x, y] = frame, notes = [];
+    let what;
+    if (buttons === 0xFF && x === 0xFF && y === 0xFF) what = 'no mouse';
+    else {
+      if ((buttons & 0xFC) !== 0xFC) notes.push('button bits 2-7 are not all 1');
+      const down = [buttons & 2 ? '' : 'left', buttons & 1 ? '' : 'right'].filter(Boolean);
+      what = 'x=' + x + ' y=' + y + ' buttons: ' + (down.length ? down.join(' + ') : 'none');
+    }
+    out.push({ ok: true, text: 'ok   57 AB 03 ' + frame.map(hex).join(' ') + '  ->  mouse ' + what + (notes.length ? '   note: ' + notes.join('; ') : '') });
+    st = 0; frame = [];
+  };
   for (const { t, b } of bytes) {
-    if (st >= 2 && t - last > gapMs) { const n = st === 2 ? 'after 57 AB' : 'after ' + frame.length + ' of 8 report bytes'; fault('slow byte ' + hex(b) + ' (' + (t - last).toFixed(1) + ' ms since the one before, limit ' + gapMs + ' ms), ' + n + ': frame dropped'); }
+    if (st >= 2 && t - last > gapMs) { const n = st === 2 ? 'after 57 AB' : 'after ' + frame.length + ' of ' + need + ' report bytes'; fault('slow byte ' + hex(b) + ' (' + (t - last).toFixed(1) + ' ms since the one before, limit ' + gapMs + ' ms), ' + n + ': frame dropped'); }
     else if (st === 1 && t - last > gapMs) st = 0;   // a late AB is not part of a frame
     last = t;
     if (st === 0) { if (b === 0x57) st = 1; else out.push({ ok: false, text: 'BAD  byte ' + hex(b) + ' outside a frame (a frame starts 57 AB)' }); }
     else if (st === 1) { if (b === 0xAB) st = 2; else if (b !== 0x57) fault('header: 57 then ' + hex(b) + ', not AB'); }
     else if (st === 2) {
-      if (b === 0x01) st = 3;
+      if (b === 0x01 || b === 0x03) { st = 3; need = b === 0x01 ? 8 : 3; }
       else if (b >= 0x80) fault('developer frame 57 AB ' + hex(b) + ': the Pico must never send these (they reset the machine, play the tape, dump the screen)');
-      else fault('frame type ' + hex(b) + ' is not 01');
-    } else { frame.push(b); if (frame.length === 8) finish(); }
+      else fault('frame type ' + hex(b) + ' is not 01 or 03');
+    } else { frame.push(b); if (frame.length === need) (need === 8 ? finish : mouseFrame)(); }
   }
-  if (st >= 2) out.push({ ok: false, text: 'BAD  short frame at the end: ' + (st === 2 ? 'no report bytes' : frame.length + ' of 8 report bytes') });
+  if (st >= 2) out.push({ ok: false, text: 'BAD  short frame at the end: ' + (st === 2 ? 'no report bytes' : frame.length + ' of ' + need + ' report bytes') });
   return out;
 }
 

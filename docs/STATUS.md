@@ -1,5 +1,6 @@
 # Status
 
+- **Mouse P2, Pico (2026-12-29):** several HID interfaces, keyboards merged, boot mice to `57 AB 03 buttons x y` (`fpga/pico/pico_bridge/bridge_logic.h`); frame checker and `PICO_BRIDGE.md` updated. `pico-bridge` (69, the header compiled with g++) passed; Pico, Zero and carrier builds compile (`out/pico/*-mouse/`). Not flashed, no USB device tried.
 - **Mouse P1, lab (2026-12-29):** ports `$FBDF`/`$FFDF`/`$FADF` with the added parts (`core/mouse.js`), the PC's pointer taken by a click only while a program reads them (`app/mouse-capture.js`). `mouse` (37), `added`, `keys-part`, `page` passed. Pointer capture in a real browser, what Esc does there, and a Pi 400: not tried. Other units that include `core/` are not rerun.
 - **Out-of-date test units run and passed (2026-12-28):** 251 by name on the source of `53a8c74`, `--jobs 4`, 0 failed, 0 skipped. This replaces the "not rerun" notes below. Units marked by-name-only were not run.
 - **Sprites in modes 5 and 6 work on the board (2026-12-28, the owner at the monitor, flash release build):** 12 moving sprites in both modes, switched by a key (`LOAD "c:spr56"`, on the card).

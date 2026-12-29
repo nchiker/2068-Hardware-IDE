@@ -1,8 +1,9 @@
 // The friend's Pico bridge hand-off (docs/RUNBOOK_FPGA_ADVANCED.md task P): fpga/PICO_BRIDGE.md's key table equals the generator's, and tools/ch9350-check.mjs judges frames right.
 //   node tests/pico-bridge.mjs
+// Also the bridge's own logic (bridge_logic.h: keyboards merged, mice to port bytes), compiled with g++ (tests/pico-logic.cpp).
 // The good frames are written by hand from F-42's text (57 AB 01 + the 8-byte boot report), not made by tools/fpga-keys.mjs.
 "use strict";
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkBytes } from '../tools/ch9350-check.mjs';
@@ -66,6 +67,35 @@ check('planted: unknown type found', r.some((x) => !x.ok && /not 01/.test(x.text
 // a bad frame does not spoil the next good one
 r = checkBytes([...at([0x57, 0xAB, 0x01, 0, 0], 0), ...at(hand([0, 0, 0x04, 0, 0, 0, 0, 0]), 10)]);
 check('good frame after a short one is still read', r.length === 2 && !r[0].ok && r[1].ok, r.map((x) => x.text).join(' | '));
+
+// 3. mouse frames in the checker, written by hand: 57 AB 03 buttons x y
+const mouse = (bs) => [0x57, 0xAB, 0x03, ...bs];
+r = one(mouse([0xFF, 0xFF, 0xFF]));
+check('mouse frame FF FF FF: no mouse', r.length === 1 && r[0].ok && /no mouse/.test(r[0].text), r[0]?.text);
+r = one(mouse([0xFD, 0x10, 0x20]));
+check('mouse frame with left held', r.length === 1 && r[0].ok && /x=16 y=32 buttons: left/.test(r[0].text), r[0]?.text);
+r = one([...mouse([0xFE, 1, 2]), ...hand([0, 0, 0x04, 0, 0, 0, 0, 0])]);
+check('a mouse frame, then a keyboard frame: both', r.length === 2 && r.every((x) => x.ok) && /right/.test(r[0].text), r.map((x) => x.text).join(' | '));
+r = one(mouse([0xFF, 1]));
+check('planted: short mouse frame found', r.some((x) => !x.ok && /2 of 3|1 of 3|short frame/.test(x.text)) && !r.some((x) => x.ok), r.map((x) => x.text).join(' | '));
+r = one(mouse([0x03, 1, 2]));
+check('button bits 2-7 not 1: noted', /bits 2-7/.test(r[0].text), r[0]?.text);
+
+// 4. the bridge's logic, on this computer; its frames go through the checker
+mkdirSync(ROOT + 'out/pico-logic', { recursive: true });
+const exe = ROOT + 'out/pico-logic/pico-logic';
+execFileSync('g++', ['-std=c++17', '-Wall', '-Wextra', '-Werror', '-I', ROOT + 'fpga/pico/pico_bridge', '-o', exe, ROOT + 'tests/pico-logic.cpp']);
+const lines = execFileSync(exe, { encoding: 'utf8' }).split('\n');
+let frames = 0;
+for (const line of lines) {
+  if (/^(PASS|FAIL) /.test(line)) check('logic: ' + line.slice(5), line.startsWith('PASS'));
+  if (line.startsWith('BYTES')) {
+    frames++;
+    const res = one(line.split(' ').slice(1).map((h) => parseInt(h, 16)));
+    check('the checker takes the bridge\'s ' + line.slice(6), res.length === 1 && res[0].ok && !/note/.test(res[0].text), res[0]?.text);
+  }
+}
+check('the logic gave frames to check', frames >= 5, String(frames));
 
 // the tool without a port says how to use it
 let code = 0; try { execFileSync('node', [ROOT + 'tools/ch9350-check.mjs'], { stdio: 'pipe' }); } catch (e) { code = e.status; }

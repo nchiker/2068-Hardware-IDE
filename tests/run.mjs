@@ -262,7 +262,7 @@ const TESTS = {
   'keys-words': test([...TYPED, 'app/pc-keyboard.js']),
   'keys-speed': test(TYPED),
   // Task P (docs/RUNBOOK_FPGA_ADVANCED.md): the friend's Pico bridge note, its table and the frame checker; no HDL.
-  'pico-bridge': test(['fpga/PICO_BRIDGE.md', 'fpga/gen-keys.mjs', 'tools/ch9350-check.mjs', 'app/pc-keyboard.js']),
+  'pico-bridge': test(['fpga/PICO_BRIDGE.md', 'fpga/gen-keys.mjs', 'tools/ch9350-check.mjs', 'app/pc-keyboard.js', 'fpga/pico/pico_bridge', 'tests/pico-logic.cpp']),
   'z80-own': test(CORE),
   // The FPGA parts (fpga/PLAN.md F1b). They need Verilator (fpga/tools.mjs finds it) and exit 77 when it is missing.
   'fpga-tp': test(['fpga/rtl', 'fpga/sim/tp_bench.cpp', 'fpga/sim/tmds_bench.cpp', 'fpga/sim/tp-golden.json', 'fpga/modes.mjs', 'fpga/gen.mjs', 'fpga/boards', 'fpga/tools.lock']),
