@@ -22,7 +22,7 @@ const card = dir + 'card.img'; rmSync(card, { force: true }); { const f = openSy
 for (const [cmd, a] of [['mkfs.fat', ['-F', '32', '-s', '1', card]], ['mmd', ['-i', card, '::/CARTS']], ['mcopy', ['-i', card, dir + 'game.dck', '::/CARTS/GAME.DCK']]]) if (spawnSync(cmd, a).status !== 0) throw new Error(cmd + ' failed');
 const list = (d) => readdirSync(ROOT + d).filter((f) => f.endsWith('.v')).sort().map((f) => d + f);
 const { verilog } = await buildBench({});
-const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, ...['rom24k', 'bootrom', 'board_mem', 'gw', 'dma', 'dma_mv', 'doors', 'gateway', 'ay2', 'romctl', 'visit', 'store', 'spi', 'sdram_port', 'sdram', 'send', 'uart_rx', 'net'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'),
+const files = [verilog, ...list('fpga/rtl/stock/'), ...jt49Files().files, ...['rom24k', 'bootrom', 'board_mem', 'gw', 'dma', 'dma_mv', 'doors', 'gateway', 'ay2', 'romctl', 'visit', 'store', 'spi', 'sdram_port', 'sdram', 'send', 'uart_rx', 'net', 'mouseport'].map((f) => 'fpga/rtl/board/ts_' + f + '.v'),
   'fpga/sim/sd_model.v', 'fpga/sim/board/board_machine_top.v'];
 const b = await buildBoardBench({ name: 'sendm', top: 'board_machine_top', prefix: 'Vsendm', files, cpp: 'fpga/sim/boot/send_machine_bench.cpp', defines: ['TRACE_BENCH', 'BOARD_BENCH', 'BOOT_RUN', 'SEND_BENCH'], args: ['-Wno-WIDTH'],
   extra: [...jt49Files().inputs, ...list('fpga/rtl/stock/').map((f) => ROOT + f)] }, {});

@@ -1,7 +1,8 @@
 // The mouse (docs/MOUSE_BORDER_SPRITES_PLAN.md, section 2): three read-only ports with the low byte $DF, the Kempston
 // layout used elsewhere, on a machine with the added parts. A8 = 0 is the buttons; A8 = 1 is x (A10 = 0) or y (A10 = 1).
 //   $FBDF x (wraps)   $FFDF y (grows as the mouse moves up)   $FADF buttons, active low: bit 1 left, bit 0 right
-// No mouse: all three read $FF. With one, x = y = $FF with no button is never given, so a program can tell the two apart.
+// No mouse: all three read $FF. With one, y is never given as $FF (the true position is kept), so a program can tell the
+// two apart: on the board too, where the three bytes of a frame arrive one at a time.
 // In the FPGA three bytes are held; a Pico sends them (fpga/pico/pico_bridge/bridge_logic.h). Here the PC's mouse does.
 // Runs in Node: no DOM.
 "use strict";
@@ -11,7 +12,7 @@ export const MOUSE_LOW = 0xDF;
 export const BUTTON_RIGHT = 0x01, BUTTON_LEFT = 0x02;       // as the port has them: 0 = held
 export const NONE = 0xFF;
 export const HOME_POSITION = 0xFE;                          // x and y when a mouse is plugged in
-export const FRAME_CAP = 100;                               // counts an axis may move in one 2068 frame: a program reads the change as a signed byte
+export const FRAME_CAP = 99;                                // counts an axis may move in one 2068 frame: a program reads the change as a signed byte
 export const RECENT_FRAMES = 50;                            // "the program has read the ports lately": within this many frames
 
 export function createMouse() {
@@ -21,10 +22,7 @@ export function createMouse() {
   // The three bytes as the ports give them.
   function bytes() {
     if (!present) return { x: NONE, y: NONE, buttons: NONE };
-    const buttons = NONE ^ held;
-    let shownX = x;
-    if (shownX === NONE && y === NONE && buttons === NONE) shownX = HOME_POSITION;   // that answer means "no mouse"
-    return { x: shownX, y, buttons };
+    return { x, y: y === NONE ? HOME_POSITION : y, buttons: NONE ^ held };
   }
   const take = (d, budget) => Math.max(-budget, Math.min(budget, Math.trunc(d)));
 

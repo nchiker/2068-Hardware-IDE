@@ -49,10 +49,10 @@ struct Keyboards {
 
 // ---- mice: the port bytes (buttons active low, bit 1 left, bit 0 right; x; y growing as the mouse moves up)
 static const int MOUSE_DIVISOR = 4;           // mouse counts to one port count (to be tuned at the board check)
-static const int MOUSE_STEP = 40;             // most an axis moves in one frame
+static const int MOUSE_STEP = 33;             // most an axis moves in one frame
 static const uint32_t MOUSE_MOVE_MS = 8;      // least time between two movement frames
 static const uint32_t MOUSE_REPEAT_MS = 200;  // the last frame again, moved or not
-// A 2068 frame is 16.7 ms: at most three movement frames fall in it, 120 counts, under the 127 a program can tell apart.
+// A 2068 frame is 16.7 ms: at most three movement frames fall in it, 99 counts (the lab's cap too), under the 127 a program can tell apart.
 static const uint8_t MOUSE_FRAME_LEN = 6;     // 57 AB 03 buttons x y
 static const uint8_t MOUSE_NONE = 0xFF;
 static const uint8_t MOUSE_HOME = 0xFE;
@@ -92,15 +92,15 @@ struct Mouse {
     waitingX = take(restX, (int8_t)data[1], waitingX);
     waitingY = take(restY, -(int)(int8_t)data[2], waitingY);
   }
-  // The three bytes. With a mouse, FF FF FF ("no mouse") is never given.
+  // The three bytes. With a mouse, y is never given as FF (true position kept here), so FF FF FF ("no mouse") is never
+  // seen, not even while the FPGA has only some of a frame's bytes.
   void bytes(uint8_t (&out)[3]) const {
     if (!present()) { out[0] = out[1] = out[2] = MOUSE_NONE; return; }
     uint8_t down = 0;
     for (uint8_t n = 0; n < SLOTS; n++) down |= held[n];
     out[0] = MOUSE_NONE ^ down;
     out[1] = x;
-    out[2] = y;
-    if (out[0] == MOUSE_NONE && out[1] == MOUSE_NONE && out[2] == MOUSE_NONE) out[1] = MOUSE_HOME;
+    out[2] = y == MOUSE_NONE ? MOUSE_HOME : y;
   }
   void encode(uint8_t (&frame)[MOUSE_FRAME_LEN], uint32_t now) {
     bytes(sent);

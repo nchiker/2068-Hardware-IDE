@@ -1,5 +1,6 @@
 // Ours, MIT. Sends mouse frames (57 AB 03 buttons x y, fpga/PICO_BRIDGE.md) over the key stream of pin 70, beside tools/fpga-keys.mjs: what the Pico would send on pin 71.
-// Only a --lean (debug) build reads pin 70; the release build does not, so this checks the machine and not the bitstream to be accepted.
+// Only a --lean (debug) build (node fpga/build/build.mjs ts --lean) reads pin 70; the release build does not, so this checks the machine and not the bitstream to be accepted.
+// A --lean build reads pin 70 only, not the Pico's pin 71: no USB keyboard or mouse works on it.
 //   node tools/fpga-mouse.mjs X Y [left] [right]     the position (0-255 each) and the buttons held
 //   node tools/fpga-mouse.mjs none                   no mouse (FF FF FF)
 //   options: --port /dev/ttyUSB1
@@ -8,12 +9,12 @@ import { spawnSync } from 'node:child_process';
 import { openSync, writeSync, closeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-// The six bytes. none: true for "no mouse". x = y = FF with no button means "no mouse", so it is sent with x = FE, as the Pico does.
+// The six bytes. none: true for "no mouse". With a mouse y is never sent as FF (it goes as FE), as the Pico does.
 export function mouseFrame({ x = 0xFE, y = 0xFE, left = false, right = false, none = false } = {}) {
   if (none) return [0x57, 0xAB, 0x03, 0xFF, 0xFF, 0xFF];
   for (const v of [x, y]) if (!Number.isInteger(v) || v < 0 || v > 255) throw new Error('x and y are 0 to 255, not ' + v);
   const buttons = 0xFF ^ ((left ? 2 : 0) | (right ? 1 : 0));
-  return [0x57, 0xAB, 0x03, buttons, buttons === 0xFF && x === 0xFF && y === 0xFF ? 0xFE : x, y];
+  return [0x57, 0xAB, 0x03, buttons, x, y === 0xFF ? 0xFE : y];
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

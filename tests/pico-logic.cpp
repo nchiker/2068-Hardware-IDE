@@ -52,26 +52,26 @@ int main() {
     move(m, 1, 0, 0, -3 * MOUSE_DIVISOR);
     check("the mouse up: y grows", m.due(f, 1310) && is(0xFF, 0x00, 0x01)); out(f, 6);
     move(m, 1, 0, 0, 2 * MOUSE_DIVISOR);
-    check("movement waits 8 ms", !m.due(f, 1317) && m.due(f, 1318) && is(0xFF, 0x00, 0xFF));
+    check("movement waits 8 ms; y = FF is given as FE", !m.due(f, 1317) && m.due(f, 1318) && is(0xFF, 0x00, 0xFE) && m.y == 0xFF);
     for (int i = 0; i < MOUSE_DIVISOR - 1; i++) move(m, 1, 0, 1, 0);
     check("less than a whole count: nothing yet", !m.due(f, 1330));
     move(m, 1, 0, 1, 0);
-    check("the remainder is carried", m.due(f, 1340) && is(0xFF, 0x01, 0xFF));
+    check("the remainder is carried", m.due(f, 1340) && is(0xFF, 0x01, 0xFE));
     for (int i = 0; i < MOUSE_DIVISOR; i++) move(m, 1, 0, -1, 0);
-    check("and to the left the same", m.due(f, 1350) && is(0xFF, 0x00, 0xFF));
+    check("and to the left the same", m.due(f, 1350) && is(0xFF, 0x00, 0xFE));
     move(m, 1, 1, 0, 0);
-    check("the left button is bit 1, sent at once", m.due(f, 1351) && is(0xFD, 0x00, 0xFF)); out(f, 6);
+    check("the left button is bit 1, sent at once", m.due(f, 1351) && is(0xFD, 0x00, 0xFE)); out(f, 6);
     move(m, 1, 3, 40, 0);
-    check("a button goes at once, movement waits its 8 ms", m.due(f, 1352) && is(0xFC, 0x00, 0xFF));
-    check("then the movement", m.due(f, 1360) && is(0xFC, 10, 0xFF));
+    check("a button goes at once, movement waits its 8 ms", m.due(f, 1352) && is(0xFC, 0x00, 0xFE));
+    check("then the movement", m.due(f, 1360) && is(0xFC, 10, 0xFE));
     move(m, 1, 0, 0, 0);
-    check("released", m.due(f, 1361) && is(0xFF, 10, 0xFF));
-    check("the repeat carries the last bytes", !m.due(f, 1560) && m.due(f, 1561) && is(0xFF, 10, 0xFF));
-    // FF FF FF is never given with a mouse there.
+    check("released", m.due(f, 1361) && is(0xFF, 10, 0xFE));
+    check("the repeat carries the last bytes", !m.due(f, 1560) && m.due(f, 1561) && is(0xFF, 10, 0xFE));
+    // FF FF FF is never given with a mouse there: y is never FF.
     move(m, 1, 0, -11 * MOUSE_DIVISOR, 0);
-    check("x = y = FF with no button: x is given as FE", m.due(f, 1600) && is(0xFF, 0xFE, 0xFF)); out(f, 6);
-    move(m, 1, 0, MOUSE_DIVISOR, 0);
-    check("the true position is kept", m.due(f, 1610) && is(0xFF, 0x00, 0xFF));
+    check("x = FF is given as it is, y = FF as FE", m.due(f, 1600) && is(0xFF, 0xFF, 0xFE)); out(f, 6);
+    move(m, 1, 0, 0, -MOUSE_DIVISOR);
+    check("the true position is kept: one more count up wraps to 0", m.due(f, 1610) && is(0xFF, 0xFF, 0x00));
     // The cap, and the bound a program relies on: in any 2068 frame's time the change is under 128.
     uint32_t now = 2000; int worst = 0, sent = 0; uint8_t xs[400];
     for (int ms = 0; ms < 400; ms++) {
@@ -81,7 +81,7 @@ int main() {
     }
     for (int ms = 17; ms < 400; ms++) { int d = (uint8_t)(xs[ms] - xs[ms - 17]); if (d > worst) worst = d; }
     printf("     most in 17 ms: %d, frames in 400 ms: %d\n", worst, sent);
-    check("flat out: a step is 40 at most and no 17 ms sees more than 120", worst == 3 * MOUSE_STEP && sent == 50);
+    check("flat out: a step is 33 at most and no 17 ms sees more than 99", MOUSE_STEP == 33 && worst == 99 && sent == 50);
     // Two mice: one position, the buttons together; "no mouse" only when the last goes.
     Mouse two;
     two.plug(2); two.due(f, 5000);

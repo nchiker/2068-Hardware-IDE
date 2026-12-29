@@ -64,8 +64,8 @@ static void idle(long n) { for (long i = 0; i < n; i++) clock_once(); }
 
 // a byte as 10 bit times: start, 8 data bits LSB first, stop (high, or low for a framing error)
 static std::vector<int> bits_of(uint8_t b, bool badStop) { std::vector<int> v; v.push_back(0); for (int i = 0; i < 8; i++) v.push_back((b >> i) & 1); v.push_back(badStop ? 0 : 1); return v; }
-static void send(std::vector<uint8_t> a, std::vector<uint8_t> b, double period, bool bad = false) {
-  std::vector<int> sa, sb; for (uint8_t x : a) for (int v : bits_of(x, bad)) sa.push_back(v); for (uint8_t x : b) for (int v : bits_of(x, false)) sb.push_back(v);
+static void send(std::vector<uint8_t> a, std::vector<uint8_t> b, double period, bool badA = false, bool badB = false) {
+  std::vector<int> sa, sb; for (uint8_t x : a) for (int v : bits_of(x, badA)) sa.push_back(v); for (uint8_t x : b) for (int v : bits_of(x, badB)) sb.push_back(v);
   size_t nb = std::max(sa.size(), sb.size());
   for (size_t k = 0; k < nb; k++) {
     long t0 = (long)(k * period + 0.5), t1 = (long)((k + 1) * period + 0.5);
@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
     std::istringstream is(line); std::string cmd; if (!(is >> cmd)) continue;
     if (cmd == "B") { int pin; double per; is >> pin >> per; auto v = hexes(is); if (pin == 0) send(v, {}, per); else send({}, v, per); }
     else if (cmd == "BB") { double per; is >> per; auto a = hexes(is); auto b = hexes(is); send(a, b, per); }
-    else if (cmd == "E") { int pin; double per; is >> pin >> per; auto v = hexes(is); if (pin == 0) send(v, {}, per, true); else { pin1 = 1; /* only pin 0 is used for framing errors */ } }
+    else if (cmd == "E") { int pin; double per; is >> pin >> per; auto v = hexes(is); if (pin == 0) send(v, {}, per, true); else send({}, v, per, false, true); }
     else if (cmd == "I") { long n; is >> n; idle(n); }
     else if (cmd == "Z") { int v; is >> v; m->quiet = v; }
     else if (cmd == "M") { std::string h; is >> h; pressed = strtoull(h.c_str(), 0, 16); }

@@ -53,6 +53,11 @@ if (part === 'keys') {
     step('a mouse frame cut short does not stop the $24 change', { keys: '0000000000' }, B('57 ab 03 ff'), LONG, 'Z 1', 'I 200');
     step('and back', { keys: '=held' }, 'Z 0', 'I 200');
     step('released', { keys: '0000000000', nk: '0000000' }, B(NONE), 'I 200');
+    // a mouse frame that lost its y byte swallows the start of a release that follows at once; the Pico's repeat of the keyboard frame puts it right
+    step('Left held again', { keys: '=held' }, B(LEFT_KEY), 'I 200');
+    step('a short mouse frame swallows the release behind it', { keys: '=held', ms: 'ff0157' }, B(frame({ x: 0, y: 0 })), 'I 200', B('57 ab 03 ff 01 ' + NONE), LONG);
+    step('the repeated release frame lets the key up', { keys: '0000000000', nk: '0000000' }, B(NONE), 'I 200');
+    step('a framing error inside a mouse frame drops the rest', { ms: 'fd0000' }, B(frame({ x: 0, y: 0 })), 'I 200', B('57 ab 03 fd'), 'E ' + pin + ' 245 55', B('66 77'), LONG);
     step('a keyboard frame cut short, then a mouse frame: nothing goes down on a $24 change', { keys: '0000000000', ms: 'ff0708' }, B('57 ab 01 02 00 04 00'), LONG, B(frame({ x: 7, y: 8 })), 'I 200', 'Z 1', 'I 100', 'Z 0', 'I 100');
     const qs = run(exe, form + pin, lines);
     let held = null, bad = 0;

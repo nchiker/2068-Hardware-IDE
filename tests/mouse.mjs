@@ -32,22 +32,22 @@ const is = (m, want, name) => { const got = hex(read(m)); check(name, got === wa
   mouse.move(0, -5); frame();
   is(m, 'fd 03 ff', 'the mouse up: y grows and wraps');
   mouse.move(0, 4); frame();
-  is(m, 'fd ff ff', 'the mouse down: y falls');
+  is(m, 'fd fe ff', 'the mouse down: y falls (to $FF, given as $FE)');
   mouse.buttons(true, false);
-  is(m, 'fd ff fd', 'left is bit 1, active low');
+  is(m, 'fd fe fd', 'left is bit 1, active low');
   mouse.buttons(false, true);
-  is(m, 'fd ff fe', 'right is bit 0, active low');
+  is(m, 'fd fe fe', 'right is bit 0, active low');
   mouse.buttons(true, true);
-  is(m, 'fd ff fc', 'both');
+  is(m, 'fd fe fc', 'both');
   mouse.buttons(false, false); mouse.move(2, 0); frame();
-  is(m, 'fe ff ff', 'x = y = $FF with no button is never given');
-  mouse.move(1, 0); frame();
-  is(m, '00 ff ff', 'and the true position is kept: one more count wraps to 0');
-  mouse.move(-1, 0); frame(); mouse.buttons(true, false);
-  is(m, 'ff ff fd', 'with a button held $FF $FF is given as it is');
+  is(m, 'ff fe ff', 'y = $FF is given as $FE, so $FF $FF $FF is never given (x may be $FF)');
+  mouse.move(0, -1); frame();
+  is(m, 'ff 00 ff', 'and the true position is kept: one more count up wraps to 0');
+  mouse.move(0, 1); frame(); mouse.buttons(true, false);
+  is(m, 'ff fe fd', 'the same with a button held');
   mouse.buttons(false, false);
   m.reset();
-  is(m, 'fe ff ff', 'a machine reset keeps the position');
+  is(m, 'ff fe ff', 'a machine reset keeps the position');
 
   // Every address the decode names: the low byte $DF; A8 then A10. The other bits are not looked at.
   mouse.unplug(); mouse.plug(); mouse.move(10, -20); mouse.buttons(true, false); frame();

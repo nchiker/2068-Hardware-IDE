@@ -24,6 +24,9 @@
 
 static const uint8_t DEBUG_TX_PIN = 4; // plain text messages, 115200 (a PIO serial port: UART1 is the network's)
 static const uint32_t BAUD = 115200;
+// The last keyboard frame is sent again this often, so that a release lost to a dropped byte is put right.
+static const uint32_t KEY_REPEAT_MS = 200;
+static uint32_t keysSentAt = 0;
 static const uint8_t KEYS = bridge::KEYS;
 
 static SerialPIO debugOut(DEBUG_TX_PIN, NOPIN);
@@ -91,9 +94,10 @@ static void sendFrame(uint8_t modifier, const uint8_t *keys) {
   uint8_t frame[5 + KEYS] = {0x57, 0xAB, 0x01, modifier, 0x00};
   memcpy(frame + 5, keys, KEYS);
   Serial1.write(frame, sizeof frame);
+  keysSentAt = millis();
 }
 
-// One frame for every change of the report
+// One frame for every change of the report (and the loop's repeat)
 static void report(uint8_t modifier, const uint8_t *keys) {
   if (modifier == sentModifier && memcmp(keys, sentKeys, KEYS) == 0) return;
   sentModifier = modifier;
@@ -143,6 +147,7 @@ void loop() {
     if (i.address && i.needReceive) i.needReceive = !tuh_hid_receive_report(i.address, i.instance);
   uint8_t frame[bridge::MOUSE_FRAME_LEN];
   if (mouse.due(frame, millis())) sendMouse(frame);
+  if (millis() - keysSentAt >= KEY_REPEAT_MS) sendFrame(sentModifier, sentKeys);
 }
 
 #ifdef PLAIN_LED
@@ -180,7 +185,9 @@ void tuh_hid_mount_cb(uint8_t address, uint8_t instance, uint8_t const *, uint16
     interfaces[n] = {address, instance, protocol, true};
     if (protocol == HID_ITF_PROTOCOL_KEYBOARD) keyboards.plug(n);
     else mouse.plug(n); // its first frame, FF FE FE, goes from the loop
-    debugOut.printf("%s at address %u\r\n", protocol == HID_ITF_PROTOCOL_KEYBOARD ? "keyboard" : "mouse", address);
+    // protocol 0 = boot (what the reports are read as), 1 = report
+    debugOut.printf("%s at address %u, protocol %u\r\n", protocol == HID_ITF_PROTOCOL_KEYBOARD ? "keyboard" : "mouse", address,
+                    tuh_hid_get_protocol(address, instance));
     showState();
     return;
   }
@@ -210,5 +217,14 @@ void tuh_hid_report_received_cb(uint8_t address, uint8_t instance, uint8_t const
   } else {
     mouse.report(n, data, len);
   }
+  interfaces[n].needReceive = true;
+}
+
+// A transfer that failed for a passing reason is asked for again. A stalled endpoint stays halted, and an aborted one
+// is being closed: neither is re-armed.
+void tuh_hid_report_failed_cb(uint8_t address, uint8_t instance, xfer_result_t result) {
+  int n = placeOf(address, instance);
+  debugOut.printf("report failed at address %u: %u\r\n", address, (unsigned)result);
+  if (n < 0 || result == XFER_RESULT_STALLED || result == XFER_RESULT_ABORTED) return;
   interfaces[n].needReceive = true;
 }
