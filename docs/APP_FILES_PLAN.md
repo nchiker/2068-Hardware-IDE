@@ -137,7 +137,7 @@ Not tried on the board or a Pi 400.
 
 ## 5. Open
 
-- **Owner:** where the IDE lives. Proposed: a new project that uses a copy of the simulator core, as LeapNext does.
+- Where the IDE lives: its own project, `~/Projects/LeapNext-IDE` (owner, 2026-12-30; local git only). Step 4 built there; its plan is `docs/PLAN.md`. Waiting for the owner: a program written there, run on the board.
 - **Not checked:** where the loader and file list go in LeapNext (free, from its status: bank 5 3,658 bytes, bank 6 1,064;
   HOME has 821 with a floor of 704, so about 117 are usable).
 - **Not checked:** sending an `.APP` to the card over USB from the boot menu.
