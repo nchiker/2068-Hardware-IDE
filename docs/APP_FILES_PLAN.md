@@ -127,7 +127,7 @@ node tools/fpga-send.mjs out/card-apps/FILES/DEMO.APP
 | Press Esc | A list with `DEMO.APP`; ENTER runs it |
 
 `.APP` files go in the card's `FILES` folder (that is `c:`), not the card's root as LeapNext's `docs/parts/APP.md` section 10 says.
-The public download does not have the set yet.
+**Owner, 2026-12-30:** the set and its sample stay out of the public download and site until the whole plan is done.
 
 ## 4. FPGA and other forms
 
