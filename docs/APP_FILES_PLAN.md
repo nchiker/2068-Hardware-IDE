@@ -107,6 +107,28 @@ processor. So in step 6 too the runtime does the loading.
    left in the edit and token buffers, and check which banks are claimed for a program with many symbols (not checked).
 7. In the file: a checksum, a build identity over all ROM images, and a restart of the runtime after a failed load.
 
+### Board check (step 3; waiting for the owner)
+The sample is `demos/app/APPDEMO.BAS`: 256-colour rings moved by the palette, three voices, a run count kept in `APPRUNS.TXT` on `c:`, all said on screen.
+In the simulator (2026-12-30, app set from `d964a88`, 8x) it starts 35 frames after a cold start with one `.APP` (about 0.6 s; card times invented),
+and a key runs it again with the count one higher. Sound was not checked, nor was the board's boot menu with this set.
+
+Cards: `node tools/fpga-card.mjs DIR --leapnext --apps` (after `node tools/build.mjs` in LeapNext). Onto a card in the board, with the menu up (hold S1 for 2 s):
+
+```
+node tools/fpga-send.mjs out/card-apps/ROMS/APPS/* --to ROMS/APPS
+node tools/fpga-send.mjs out/card-apps/FILES/DEMO.APP
+```
+
+| Do | Expect |
+|---|---|
+| Press the number of `LeapNext apps` in the menu | The app starts with no editor. Say how long it takes if it is more than about a second |
+| Watch and listen | Rings change colour, three voices play, the text says run 1 |
+| Press a key, then another key | The end lines show; the second key runs it again: run 2 |
+| Press Esc | A list with `DEMO.APP`; ENTER runs it |
+
+`.APP` files go in the card's `FILES` folder (that is `c:`), not the card's root as LeapNext's `docs/parts/APP.md` section 10 says.
+The public download does not have the set yet.
+
 ## 4. FPGA and other forms
 
 Steps 1 to 5 add nothing to the FPGA and no outside part: a ROM set, the existing SD slot and storage. The browser lab
