@@ -119,4 +119,4 @@ Not tried on the board or a Pi 400.
 - **Not checked:** where the loader and file list go in LeapNext (free, from its status: bank 5 3,658 bytes, bank 6 1,064;
   HOME has 821 with a floor of 704, so about 117 are usable).
 - **Not checked:** sending an `.APP` to the card over USB from the boot menu.
-- Before step 2: add the LeapNext change to `LEAPNEXT_CHANGES.md` and tell the LeapNext session.
+- Step 2: approved by the owner 2026-12-30, entered as row 52 of `LEAPNEXT_CHANGES.md`. The LeapNext session has not been told yet (none was open).
