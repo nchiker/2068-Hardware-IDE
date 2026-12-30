@@ -107,7 +107,7 @@ processor. So in step 6 too the runtime does the loading.
    left in the edit and token buffers, and check which banks are claimed for a program with many symbols (not checked).
 7. In the file: a checksum, a build identity over all ROM images, and a restart of the runtime after a failed load.
 
-### Board check (step 3; waiting for the owner)
+### Board check (step 3; passed, owner 2026-12-30: "that works"; load time not reported)
 The sample is `demos/app/APPDEMO.BAS`: 256-colour rings moved by the palette, three voices, a run count kept in `APPRUNS.TXT` on `c:`, all said on screen.
 In the simulator (2026-12-30, app set from `d964a88`, 8x) it starts 35 frames after a cold start with one `.APP` (about 0.6 s; card times invented),
 and a key runs it again with the count one higher. Sound was not checked, nor was the board's boot menu with this set.
