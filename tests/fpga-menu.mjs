@@ -45,14 +45,14 @@ for (const [word, has] of Object.entries(WORDS)) {
   const image = makeCardFromDir('CARDMENUTEN', sets);
   const look = (o, frame = 90) => { let mem = null; const r = runBoot({ rom: 'card', card: { image, ncr: 8 }, menuAsked: true, maxFrames: frame + 2, maxT: 90e6, ...o, until: (R, T, m, fn) => { if (!mem && R.menuFrame0 !== null && fn - R.menuFrame0 >= frame) mem = Uint8Array.from(m); return false; } }); if (!r.ok) fail('menu: ' + r.fail.join('; ')); return { r, mem, t: screenText(mem) }; };
   // HELLO is still asked on the menu; what it said shows on the Setup page
-  for (const [label, net, want] of [['no ts_net', undefined, 'Off'], ['nothing wired', 'silent', 'Off'], ['switch off', { on: 0 }, 'Off'], ['helper', { on: 1 }, 'On'], ['helper a second late', { on: 1, wait: 3e6 }, 'On']]) {
+  for (const [label, net, want] of [['no ts_net', undefined, 'None'], ['nothing wired', 'silent', 'None'], ['switch off', { on: 0 }, 'Off'], ['helper', { on: 1 }, 'On'], ['helper a second late', { on: 1, wait: 3e6 }, 'On']]) {
     const a = look({ net, keys: [[130, 134, ['S']]] }, 170);
-    if (a.t[12] !== '  Network    ' + want || a.t[11] !== '  Card       OK' || a.t[13] !== '  Built      ' + buildDate()) fail('menu, ' + label + ': ' + [a.t[11], a.t[12], a.t[13]].join(' / ')); else console.log('menu, ' + label + ': Network ' + want + ', HELLO asked ' + a.r.netAsked);
+    if (a.t[13] !== '  Network    ' + want || a.t[11] !== '  Card       OK' || a.t[15] !== '  Built      ' + buildDate()) fail('menu, ' + label + ': ' + [a.t[11], a.t[13], a.t[15]].join(' / ')); else console.log('menu, ' + label + ': Network ' + want + ', HELLO asked ' + a.r.netAsked);
     if (net === 'silent' && a.r.netAsked < 2) fail('menu: a silent line was not asked again');
     if (net?.on !== undefined && !net.wait && a.r.netAsked !== 1) fail('menu: an answering helper was asked ' + a.r.netAsked + ' times');
   }
   const exact = (label, t, rows) => { for (let r = 0; r < 24; r++) if (t[r] !== (rows[r] ?? '')) fail(label + ': row ' + r + ' is "' + t[r] + '", wanted "' + (rows[r] ?? '') + '"'); };
-  const top = { 0: ' '.repeat(23) + '######', 1: '  TS2068' + ' '.repeat(14) + '######' }, s1 = '  Hold S1 2 seconds for menu';
+  const top = { 0: ' '.repeat(23) + '######', 1: '  TS2068' + ' '.repeat(14) + '######' }, s1 = '  Back here: hold S1 2 seconds';
   // no card
   const none = look({ card: null });
   exact('menu, no card', none.t, { ...top, 4: '  0  Classic', 16: '  No card - insert one', 21: '  S Setup', 23: s1 });
@@ -67,6 +67,19 @@ for (const [word, has] of Object.entries(WORDS)) {
   const cd = runBoot({ rom: 'card', card: { image, ncr: 8 }, net: 'silent', maxT: 90e6 });
   const at = cd.handover ? cd.handover.frames - cd.menuFrame0 : -1;
   if (!cd.ok || at < 360 || at > 400) fail('menu: with a silent line the countdown ended at frame ' + at + ' ' + cd.fail.join('; ')); else console.log('menu: a silent line, Classic at frame ' + at);
+  // "Any key stops": a key the menu has no use for
+  const stop = runBoot({ rom: 'card', card: { image, ncr: 8 }, keys: [[60, 64, ['A']]], maxFrames: 700, maxT: 90e6 });
+  if (stop.handover) fail('menu: A did not stop the countdown'); else console.log('menu: A stops the countdown');
+}
+
+// More than nine sets: the menu says some are not listed
+{
+  const d = dir + 'TEN', extra = d + '/ROMS/SET10';
+  mkdirSync(extra, { recursive: true }); writeFileSync(extra + '/HOME.ROM', rom('leap-0.rom'));
+  let mem = null; const r = runBoot({ rom: 'card', card: { image: makeCardFromDir('CARDMENUOVER', d), ncr: 8 }, menuAsked: true, maxFrames: 92, maxT: 90e6, until: (R, T, m, fn) => { if (!mem && R.menuFrame0 !== null && fn - R.menuFrame0 >= 90) mem = Uint8Array.from(m); return false; } });
+  const t = mem ? screenText(mem) : [];
+  if (!r.ok || t[14] !== '  More than 9 sets: some hidden') fail('menu, ten sets: ' + JSON.stringify(t.filter(Boolean))); else console.log('menu: ten sets, it says some are hidden');
+  rmSync(extra, { recursive: true, force: true });
 }
 
 // The Setup page (key S) and ROMS/DEFAULT.TXT: the choices saved on a card image, which then passes fsck.fat with every other file as it was; what was saved is what the next start does;
@@ -96,18 +109,20 @@ for (const [word, has] of Object.entries(WORDS)) {
   const up = 'CS+7', down = 'CS+6', left = 'CS+5', right = 'CS+8', menu = (t) => t.includes('  S Setup');
   const has = (t, l) => t.includes(l), said = (t) => JSON.stringify(t.filter(Boolean));
   let p = press(base, ['S']);
-  const page = { 1: '  Setup', 4: '  At start < Classic          >', 6: '  Wait       6 seconds', 11: '  Card       OK', 12: '  Network    Off', 13: '  Built      ' + buildDate(), 15: '  Hold S1 2 seconds for menu', 21: '  Arrows choose and change', 22: '  ENTER Save   0 Cancel' };
+  const page = { 1: '  Setup', 4: '  At start < Classic          >', 6: '  Wait       6 seconds', 11: '  Card       OK', 13: '  Network    None', 15: '  Built      ' + buildDate(), 21: '  Arrows change   ENTER Save', 23: '  ESC Cancel' };
   for (let r = 0; r < 24; r++) if (p.t[r] !== (page[r] ?? '')) fail('setup: row ' + r + ' is "' + p.t[r] + '", wanted "' + (page[r] ?? '') + '"');
   if (p.r.card.writes.length) fail('setup: opening the page wrote to the card');
   p = press(base, ['S', right, down, right, '0']);
   if (p.r.card.writes.length || !menu(p.t)) fail('setup: 0 without saving: ' + p.r.card.writes.length + ' writes, ' + said(p.t));
+  p = press(base, ['S', right, down, right, 'CS+SPACE']);
+  if (p.r.card.writes.length || !menu(p.t)) fail('setup: ESC without saving: ' + p.r.card.writes.length + ' writes, ' + said(p.t));
   p = press(base, ['S', 'ENTER']);
   if (p.r.card.writes.length || !menu(p.t) || has(p.t, '  Saved')) fail('setup: ENTER with nothing changed: ' + p.r.card.writes.length + ' writes, ' + said(p.t));
   // left is one back; 5 to 8 without CAPS SHIFT do nothing
   p = press(base, ['S', left, down, left, '8', '6']);
-  if (p.t[4] !== '  At start   Stay in menu' || p.t[6] !== '  Wait     < 3 seconds        >') fail('setup: left: ' + p.t[4] + ' / ' + p.t[6]);
+  if (p.t[4] !== '  At start   Stay in menu' || p.t[6] !== '  Wait     < -                >') fail('setup: left: ' + p.t[4] + ' / ' + p.t[6]);
   p = press(base, ['S', right, right, up, down, right, right, right, right]);
-  if (p.t[4] !== '  At start   Stay in menu' || p.t[6] !== '  Wait     < 6 seconds        >') fail('setup: right goes round: ' + p.t[4] + ' / ' + p.t[6]);
+  if (p.t[4] !== '  At start   Stay in menu' || p.t[6] !== '  Wait     < -                >') fail('setup: right goes round: ' + p.t[4] + ' / ' + p.t[6]);
   // a new file: Leap V2 after 10 s; the menu says Saved
   p = press(base, ['S', right, down, right, 'ENTER']);
   if (!menu(p.t) || p.t[16] !== '  Saved') fail('setup, new file: ' + said(p.t));
@@ -117,7 +132,7 @@ for (const [word, has] of Object.entries(WORDS)) {
   let s = start(one);
   if (s.r.name !== 'LEAPV2  ' || s.at < 600 || s.at > 640) fail('setup: after saving, ' + s.r.name + ' started at frame ' + s.at + ' ' + s.r.fail.join('; ')); else console.log('setup: a new DEFAULT.TXT, fsck clean; LEAPV2 starts by itself at frame ' + s.at);
   // the file there is rewritten: nothing starts by itself, 30 s kept
-  p = press(one, ['S', right, down, right, 'ENTER']);
+  p = press(one, ['S', down, right, up, right, 'ENTER']);
   if (p.t[16] !== '  Saved') fail('setup, rewrite: ' + said(p.t));
   const two = written(one, p.r.card, 'setup2.img');
   clean(two, 'setup, rewrite'); same(base, two, 'setup, rewrite');
@@ -125,7 +140,7 @@ for (const [word, has] of Object.entries(WORDS)) {
   s = start(two);
   if (s.r.handover) fail('setup: NONE, and ' + s.r.name + ' started at frame ' + s.at); else console.log('setup: rewritten; with NONE nothing starts by itself (1,900 frames)');
   p = press(two, ['S']);
-  if (p.t[4] !== '  At start < Stay in menu     >' || p.t[6] !== '  Wait       30 seconds') fail('setup: the saved choices show as ' + p.t[4] + ' / ' + p.t[6]);
+  if (p.t[4] !== '  At start < Stay in menu     >' || p.t[6] !== '  Wait       -') fail('setup: the saved choices show as ' + p.t[4] + ' / ' + p.t[6]);
   // an older file: one word, 6 s; a file of 3 s
   for (const [text, frames, name] of [['leapv2', 360, 'LEAPV2  '], ['CLASSIC\r\n3\r\n', 180, 'CLASSIC '], ['leapv2\n7\n', 360, 'LEAPV2  ']]) {
     writeFileSync(d + '/ROMS/DEFAULT.TXT', text); const old = makeCardFromDir('CARDSETUPD', d); s = start(old);

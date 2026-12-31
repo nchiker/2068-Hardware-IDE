@@ -269,6 +269,7 @@ function runFrame({ show = true, hear = true } = {}) {
   machine.video.videoOn = show;
   const started = performance.now();
   machine.runFrame();
+  if (machine.added?.hwregs?.takeMenuAsked()) { reset(); say('Board menu asked for. The lab has none, so the machine was reset.'); return; }
   watchJoyAside();
   if (show) { tickWork += performance.now() - started; tickFrames++; }
   stats.frames++;

@@ -2,7 +2,7 @@
 // and the speed tests.      node tests/added.mjs     (writes pictures to out/scld2-*.png)
 import { SELECT_PORT, DATA_PORT } from '../core/hwregs.js';
 import { MEM, createMapper, ramBank, FIRST_BANKS, BANK_SIZE } from '../core/mapper.js';
-import { createHardwarePorts } from '../core/hwregs.js';
+import { createHardwarePorts, REG, MENU_KEYS, MENU_VERSION } from '../core/hwregs.js';
 import { VID, screenCost, defaultColour, colourCube, chartColour } from '../core/scld2.js';
 import { PRESETS, makeConfig, configToText, configFromText, machineFor, presetFor, bootsStockRom, memoryMap } from '../core/config.js';
 import { BENCHMARKS, runBenchmark } from '../core/benchmarks.js';
@@ -13,6 +13,7 @@ import { homeRom, exRom, tapCode, screenText, checker } from './lib.mjs';
 import { writePng } from '../spike/png.mjs';
 
 const { check, done } = checker();
+const MENU = REG.menu;
 const roms = { home: homeRom, ex: exRom };
 const stock = PRESETS[0].slots;
 const both = { ...stock, memory: 'plus-128k', video: 'scld2' };
@@ -42,6 +43,20 @@ const same = (a, b) => a.join() === b.join();
   const video = rig({ ...stock, video: 'scld2' }), memory = rig({ ...stock, memory: 'plus-1792k' });
   check('SCLD 2 alone still has the slots, with no new RAM', video.get(4) === 0b11 && video.get(MEM.banks) === 0);
   check('1,792K is 224 banks, and no video part', memory.get(MEM.banks) === 224 && memory.get(4) === 1 && memory.get(VID.version) === 0);
+}
+
+// ---- back to the board's menu ($0A) -------------------------------------------------------------------------
+{
+  const p = rig(), pair = p.m.added.hwregs;
+  const out = (port, v) => pair.portWrite(port, v, p.m.bus.ticks);
+  const asked = (writes) => { p.set(MENU, 0); for (const [port, v] of writes) out(port, v); return pair.takeMenuAsked(); };
+  const [a, b] = MENU_KEYS, D = DATA_PORT, S = SELECT_PORT;
+  check('menu register reads its version', p.get(MENU) === MENU_VERSION);
+  check('the two values in a row ask for the menu, once', asked([[D, a], [D, b]]) && !pair.takeMenuAsked());
+  check('wrong order, one value, or another write between does nothing',
+    !asked([[D, b], [D, a]]) && !asked([[D, b]]) && !asked([[D, a], [S, MENU], [D, b]]) && !asked([[D, a], [D, 0], [D, b]]));
+  p.set(MENU, a); p.m.reset(); p.set(MENU, b);
+  check('a reset between the two forgets the first', !pair.takeMenuAsked());
 }
 
 // ---- banks ----------------------------------------------------------------------------------------------------

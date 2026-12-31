@@ -17,7 +17,7 @@ import { have } from '../fpga/tools.mjs';
 import { buildBoardBench } from '../fpga/sim/board/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PARTS = ['spi', 'classic', 'tapes', 'taperule', 'stock', 'cart', 'carts', 'cartboot', 'cartfive', 'cartctl', 'boot', 'map', 'map2', 'map3', 'load', 'leap', 'card', 'rel'];
+const PARTS = ['spi', 'classic', 'tapes', 'taperule', 'stock', 'cart', 'carts', 'cartboot', 'cartfive', 'cartctl', 'menureg', 'boot', 'map', 'map2', 'map3', 'load', 'leap', 'card', 'rel'];
 const part = process.argv[2];
 if (!PARTS.includes(part)) { console.error('usage: node tests/fpga-rom.mjs <' + PARTS.join('|') + '>'); process.exit(2); }
 let failed = 0;
@@ -58,7 +58,7 @@ if (part === 'tapes') {
   const K = {}; for (const n of ['T0', 'T1', 'T9', 'T12', 'TL', 'T5']) K[n] = makeCard(n);
   // press the keys one after another (6 frames down, the next when the screen has had time), take the screen 60 frames after the last
   const go = (card, keys, o = {}) => {
-    let f = 10; const ks = keys.map(([k, wait = 80]) => { const e = [f, f + 6, [k]]; f += wait; return e; }); let mem = null;
+    let f = 10; const ks = keys.map(([k, wait = 80]) => { const e = [f, f + 6, [].concat(k)]; f += wait; return e; }); let mem = null;
     const r = runBoot({ boot: ROOT + 'out/fpga/boot/boot.bin', rom: 'card', maxT: 900e6, card: { image: K[card] }, keys: ks, maxFrames: f + 62,
       until: (R, T, m, fn) => { if (!mem && R.menuFrame0 !== null && fn - R.menuFrame0 >= f + 60) mem = Uint8Array.from(m); return false; }, ...o });
     const t = mem ? screenText(mem) : []; if (!r.ok) fail(card + ': ' + r.fail.join('; ')); return { r, t: t.map((l) => l.trim()).filter(Boolean) };
@@ -67,7 +67,7 @@ if (part === 'tapes') {
   const equal = (r, size) => { const want = banksBytes(size); if (r.tapeLen !== size) return 'length ' + r.tapeLen + ', wanted ' + size; for (let i = 0; i < size; i++) if (r.tape[i] !== want[i]) return 'byte ' + i + ' differs'; return ''; };
   { const { r, t } = go('T0', [['T']]); if (key(t, 'T Tapes') || r.tapeWrites) fail('1 no .TAP: ' + show(t)); else console.log('1: no .TAP on the card: no tape line, T does nothing'); }
   { const a = go('T1', []); if (!key(a.t, 'T Tapes') || !a.t.some((l) => /Starts in/.test(l))) fail('2 the menu: ' + show(a.t));
-    const b = go('T1', [['T']]); if (!has(b.t, 'Tapes') || !b.t.some((l) => /^1 +CONNECT$/.test(l)) || has(b.t, 'SPACE: more')) fail('2 the page: ' + show(b.t));
+    const b = go('T1', [['T']]); if (!has(b.t, 'Tapes') || !b.t.some((l) => /^1 +CONNECT$/.test(l)) || key(b.t, 'SPACE More') || !has(b.t, 'ESC Main menu') || !has(b.t, 'ENTER Load')) fail('2 the page: ' + show(b.t));
     const c = go('T1', [['T'], ['1', 200]]), e = equal(c.r, 700);
     if (e || !has(c.t, 'Tape CONNECT: 0, then LOAD') || c.r.handover || c.t.some((l) => /Starts in/.test(l))) fail('2 load: ' + e + ' ' + show(c.t));
     const d = go('T1', [['T'], ['1', 500], ['0']]);
@@ -76,15 +76,26 @@ if (part === 'tapes') {
   }
   { const b = go('T9', [['T']]); const rows = b.t.filter((l) => /^[1-9] +A/.test(l)).length;
     const c = go('T9', [['T'], ['9', 200]]), e = equal(c.r, 308);
-    if (rows !== 9 || has(b.t, 'SPACE: more') || e || !has(c.t, 'Tape A9: 0, then LOAD')) fail('3 nine tapes: ' + rows + ' rows, ' + e + ' ' + show(c.t)); else console.log('3: nine tapes on one page; 9 loads the ninth'); }
+    if (rows !== 9 || key(b.t, 'SPACE More') || e || !has(c.t, 'Tape A9: 0, then LOAD')) fail('3 nine tapes: ' + rows + ' rows, ' + e + ' ' + show(c.t)); else console.log('3: nine tapes on one page; 9 loads the ninth'); }
   { const a = go('T12', [['T']]), b = go('T12', [['T'], ['SPACE']]), c = go('T12', [['T'], ['SPACE'], ['SPACE']]);
     const n = (t) => t.filter((l) => /^[1-9] +B/.test(l)).length;
     const d = go('T12', [['T'], ['SPACE'], ['4'], ['3', 200]]), e = equal(d.r, 500 + 511 * 11);       // 4 is beyond the three rows: nothing
     const z = go('T12', [['T'], ['0']]);
-    if (n(a.t) !== 9 || !has(a.t, 'SPACE: more') || n(b.t) !== 3 || n(c.t) !== 9 || e || !has(d.t, 'Tape B12: 0, then LOAD') || !key(z.t, 'T Tapes') || z.r.tapeWrites) fail('4 twelve tapes: ' + [n(a.t), n(b.t), n(c.t), e, show(d.t), show(z.t)].join(' '));
+    if (n(a.t) !== 9 || !key(a.t, 'SPACE More') || !has(a.t, 'Tapes  page 1') || !has(b.t, 'Tapes  page 2') || n(b.t) !== 3 || n(c.t) !== 9 || e || !has(d.t, 'Tape B12: 0, then LOAD') || !key(z.t, 'T Tapes') || z.r.tapeWrites) fail('4 twelve tapes: ' + [n(a.t), n(b.t), n(c.t), e, show(d.t), show(z.t)].join(' '));
     else console.log('4: twelve tapes: 9 rows, SPACE shows 3, SPACE again the first 9; 4 on the short page does nothing, 3 loads the twelfth; 0 goes back'); }
+  { // the arrows move the bar and load nothing; ENTER takes the row; ESC goes back with nothing loaded
+    const a = go('T12', [['T'], [['CS', '6']], [['CS', '6']], [['CS', '7']], [['CS', '8']]]), c = go('T12', [['T'], [['CS', '6']], [['CS', '6']], ['ENTER', 200]]), e = equal(c.r, 500 + 511 * 2);
+    const z = go('T12', [['T'], [['CS', 'SPACE']]]);
+    if (a.r.tapeWrites || !has(a.t, 'Tapes  page 1') || e || !has(c.t, 'Tape B3: 0, then LOAD') || !key(z.t, 'T Tapes') || z.r.tapeWrites) fail('8 arrows and ESC: ' + [a.r.tapeWrites, e, show(a.t), show(c.t), show(z.t)].join(' '));
+    else console.log('8: the arrows move the bar and load nothing; ENTER loads the third row; ESC goes to the main menu'); }
+  { // the colours: row 1 has the bar on opening, the arrow moves it (the text alone does not show this)
+    const look = (keys) => { let f = 10; const ks = keys.map((k) => { const e = [f, f + 6, [].concat(k)]; f += 80; return e; }); let mem = null;
+      runBoot({ boot: ROOT + 'out/fpga/boot/boot.bin', rom: 'card', maxT: 900e6, card: { image: K.T12 }, keys: ks, maxFrames: f + 62, until: (R, T, m, fn) => { if (!mem && R.menuFrame0 !== null && fn - R.menuFrame0 >= f + 60) mem = Uint8Array.from(m); return false; } });
+      return mem ? [3, 4, 5, 11].map((r) => mem[0x5800 + r * 32 + 2].toString(16)).join() : 'no screen'; };
+    const a = look([['T']]), b = look([['T'], ['CS', '6']]);
+    if (a !== '28,38,38,38' || b !== '38,28,38,38') fail('9 the colours: ' + a + ' then ' + b); else console.log('9: the bar is on row 1, and the arrow moves it to row 2'); }
   { const a = go('TL', [['T'], ['1', 200]], { tapeIn: 5 });
-    if (!has(a.t, 'Tape too long') || a.r.tapeLen !== 5 || a.r.tapeWrites) fail('5 too long: length ' + a.r.tapeLen + ', ' + a.r.tapeWrites + ' bytes written ' + show(a.t));
+    if (!has(a.t, 'HUGE: Tape too long') || a.r.tapeLen !== 5 || a.r.tapeWrites) fail('5 too long: length ' + a.r.tapeLen + ', ' + a.r.tapeWrites + ' bytes written ' + show(a.t));
     const b = go('TL', [['T'], ['2', 3000]]), e = equal(b.r, 1048576);
     if (e || !has(b.t, 'Tape FULL: 0, then LOAD')) fail('5 exactly 1 MB: ' + e + ' ' + show(b.t)); else console.log('5: 1,048,577 bytes: TAPE TOO LONG, nothing written, the tape there was stays; 1,048,576 bytes load'); }
   { const c = go('T5', [['T'], ['2', 200]]), e = equal(c.r, 1024); if (e || !has(c.t, 'Tape FLIP: 0, then LOAD')) fail('6 FAT16: ' + e + ' ' + show(c.t)); else console.log('6: FAT16: the second tape loads'); }
@@ -102,7 +113,7 @@ if (part === 'carts') {
   const K = {}; for (const n of ['G0', 'G1', 'G2', 'G4']) K[n] = makeCard(n);
   // the keys one after another (6 frames down, then 'wait' frames), the screen 60 frames after the last; a cartridge picked hands over, and then there is no screen
   const go = (card, keys, o = {}, cardOpts = {}) => {
-    let f = 10; const ks = keys.map(([k, wait = 80]) => { const e = [f, f + 6, [k]]; f += wait; return e; }); let mem = null;
+    let f = 10; const ks = keys.map(([k, wait = 80]) => { const e = [f, f + 6, [].concat(k)]; f += wait; return e; }); let mem = null;
     const r = runBoot({ boot: ROOT + 'out/fpga/boot/boot.bin', rom: 'card', maxT: 900e6, card: { image: K[card], ...cardOpts }, keys: ks, maxFrames: f + 62,
       until: (R, T, m, fn) => { if (!mem && R.menuFrame0 !== null && fn - R.menuFrame0 >= f + 60) mem = Uint8Array.from(m); return false; }, ...o });
     const t = mem ? screenText(mem) : []; if (!r.ok) fail(card + ': ' + r.fail.join('; ')); return { r, t: t.map((l) => l.trim()).filter(Boolean) };
@@ -119,7 +130,7 @@ if (part === 'carts') {
   { const a = go('G0', []), b = go('G0', [['C']]); if (a.t.some((l) => /^Cart /.test(l)) || has(b.t, 'Cartridges') || b.r.cartOn) fail('1 no .DCK: ' + show(b.t)); else console.log('1: no .DCK on the card: no line for it, C does nothing'); }
   { const a = go('G1', []), b = go('G1', [['C']]);
     if (!key(a.t, 'T Tapes   C Carts') || !counting(a.t)) fail('2 the menu: ' + show(a.t));
-    else if (!has(b.t, 'Cartridges') || !['1  TEST', '2  PAGES', '9  EMPTY'].every((w) => b.t.some((l) => l.replace(/ +/g, '  ') === w)) || has(b.t, 'N takes it out')) fail('2 the page: ' + show(b.t));
+    else if (!has(b.t, 'Cartridges') || !['1  TEST', '2  PAGES', '9  EMPTY'].every((w) => b.t.some((l) => l.replace(/ +/g, '  ') === w)) || key(b.t, 'N Take out')) fail('2 the page: ' + show(b.t));
     else console.log('2: the menu shows T Tapes and C Carts; C lists the nine files'); }
   const stock = Buffer.concat([readFileSync(ROOT + 'roms/ts2068-0.rom'), readFileSync(ROOT + 'roms/ts2068-1.rom')]);
   // Classic was started from the card, with the cartridge in
@@ -132,17 +143,20 @@ if (part === 'carts') {
     if (e2) fail('3 the compare cartridge: ' + e2 + ' ' + show(c.t));
     const n = go('G4', [['C'], ['1', PICK]]), e3 = holds(n.r, own); if (e3 || n.r.handover || !has(n.t, 'Cart TEST: 0 starts it')) fail('3 no ROMS/CLASSIC: ' + e3 + ' ' + show(n.t));
     if (!e && !e2 && !e3) console.log('3: C, 1 loads our cartridge (bank 2 from page 236 with its flags, as core/tsrun/dock.js reads it) and starts Classic; the compare\'s too (RAM, ROM, RAM with data, none, the EXROM bank); with no ROMS/CLASSIC the menu stays and says it is in'); }
-  { const page = go('G1', [['C']], left); if (!has(page.t, 'N takes it out')) fail('4 the page with one in: ' + show(page.t));
+  { const page = go('G1', [['C']], left); if (!key(page.t, 'N Take out')) fail('4 the page with one in: ' + show(page.t));
     const a = go('G1', [['C'], ['N']], left); if (a.r.cartOn || a.r.cartWr || !key(a.t, 'T Tapes   C Carts')) fail('4 N: ' + a.r.cartOn + ' ' + show(a.t));
     const z = go('G1', [['C'], ['0'], ['0', 300]], left); if (!z.r.handover || z.r.name !== 'CLASSIC ' || !stays(z.r)) fail('4 0 on the page, then 0: ' + (z.r.handover ? z.r.name : 'no hand-over ' + show(z.t)));
     const b = go('G1', [['T'], ['1', PICK]], left); if (b.r.cartOn || b.r.tapeLen !== 700 || !has(b.t, 'Tape CONNECT: 0, then LOAD')) fail('4 a tape after it: cart ' + b.r.cartOn + ' tape ' + b.r.tapeLen + ' ' + show(b.t));
     const c = go('G1', [['T'], ['1', PICK], ['C'], ['1', PICK]]), e = started(c.r, own); if (e || c.r.tapeLen !== 0) fail('4 it after a tape: tape ' + c.r.tapeLen + ' ' + e + ' ' + show(c.t));
     const d = go('G1', [['1', 600]], left); if (!d.r.handover || d.r.name !== 'LEAPV2  ' || d.r.cartOn) fail('4 another ROM set: ' + (d.r.handover ? d.r.name + ' cart ' + d.r.cartOn : 'no hand-over ' + show(d.t)));
     else if (!failed) console.log('4: N takes it out; 0 goes back and keeps it; a tape takes it out and it takes the tape out; starting LEAPV2 takes it out'); }
+  { const a = go('G1', [['C'], [['CS', '6']], [['CS', '6']]], left), z = go('G1', [['C'], [['CS', 'SPACE']]], left);
+    if (!stays(a.r) || a.r.handover || !has(a.t, 'Cartridges') || !stays(z.r) || z.r.handover || !key(z.t, 'T Tapes   C Carts')) fail('4b arrows and ESC: ' + show(a.t) + ' ' + show(z.t));
+    else console.log('4b: the arrows load nothing; ESC goes to the main menu and keeps the cartridge'); }
   { const bad = [['3', 'Not a cartridge file'], ['4', 'Not a cartridge file'], ['5', 'Not a cartridge file'], ['6', 'Not a cartridge file'], ['7', 'Not a cartridge file'], ['8', 'Not this kind yet'], ['9', 'Not a cartridge file']]; let ok = true;
     for (const [k, msg] of bad) { const a = go('G1', [['C'], [k, PICK]], left);
-      if (!stays(a.r) || a.r.handover || !has(a.t, msg) || a.r.cf) { ok = false; fail('5 file ' + k + ': flags ' + a.r.cartOn.toString(16) + ' writes ' + a.r.cf + ' ' + show(a.t)); } }
-    if (ok) console.log('5: a page a byte short, half a head, a second head cut, bank 7, page type 4, an empty file: NOT A CARTRIDGE FILE; HOME pages: NOT THIS KIND YET; the menu stays, the cartridge that was in stays, nothing is written'); }
+      if (!stays(a.r) || a.r.handover || !key(a.t, ': ' + msg) || !has(a.t, 'Cartridges') || a.r.cf) { ok = false; fail('5 file ' + k + ': flags ' + a.r.cartOn.toString(16) + ' writes ' + a.r.cf + ' ' + show(a.t)); } }
+    if (ok) console.log('5: a page a byte short, half a head, a second head cut, bank 7, page type 4, an empty file: NOT A CARTRIDGE FILE; HOME pages: NOT THIS KIND YET; the page stays and says the file and why, the cartridge that was in stays, nothing is written'); }
   // a read error: the sectors of CARTS/PAGES.DCK are found from a good run; the second one fails in the check (the old cartridge stays), then only at its second read, in the load (none is left)
   { const sector = readFileSync(K.G1).indexOf(pages.subarray(0, 512)) / 512 + 1;              // the file's second sector
     const n = go('G1', [['C'], ['2', PICK]]).r.card.reads.filter((s) => s === sector).length; if (!Number.isInteger(sector) || n !== 2) fail('6: sector ' + sector + ' is read ' + n + ' times, wanted 2 (check and load)');
@@ -157,7 +171,7 @@ if (part === 'carts') {
     else console.log('6: a file that reads differently in the load gives the read-error message and leaves none'); }
   { const rows = (t) => t.filter((l) => /^[1-9] +K/.test(l)).length;
     const a = go('G2', [['C']]), b = go('G2', [['C'], ['SPACE']]), c = go('G2', [['C'], ['SPACE'], ['2', PICK]]), e = started(c.r, own);
-    if (rows(a.t) !== 9 || !has(a.t, 'SPACE: more') || rows(b.t) !== 2 || e) fail('7 eleven files: ' + rows(a.t) + ' ' + rows(b.t) + ' ' + e + ' ' + show(c.t)); else console.log('7: eleven files, FAT16: 9 rows, SPACE shows the other two, the eleventh loads and starts'); }
+    if (rows(a.t) !== 9 || !key(a.t, 'SPACE More') || rows(b.t) !== 2 || e) fail('7 eleven files: ' + rows(a.t) + ' ' + rows(b.t) + ' ' + e + ' ' + show(c.t)); else console.log('7: eleven files, FAT16: 9 rows, SPACE shows the other two, the eleventh loads and starts'); }
   { const c = go('G1', [], left), again = go('G1', [['C'], ['1', PICK]], left), e = started(again.r, own), z = go('G1', [['0', 300]], left), d = go('G0', [['C'], ['N']], left);
     if (!has(c.t, 'Cart TEST: 0 starts it') || e || !z.r.handover || z.r.name !== 'CLASSIC ' || !stays(z.r) || d.r.cartOn) fail('8 a menu visit: ' + show(c.t) + ' again ' + e + ' 0: ' + (z.r.handover ? z.r.name : 'no hand-over') + ' N: ' + d.r.cartOn);
     else console.log('8: after a menu visit the menu names the cartridge; C, 1 loads it again and starts it; 0 starts Classic with it; N takes it out even from a card with no .DCK'); }
@@ -265,7 +279,7 @@ if (part === 'classic') {
   const NOCLASSIC = 'Card has no ROMS/CLASSIC', NOCARD = 'No card - insert one';
   for (const [tag, c] of [['FAT32', 'K1'], ['FAT16', 'K5']]) {
     const { t } = at(10, { card: { image: K[c] } });
-    if (!line(t, 'Starts in 6')) fail('1 ' + tag + ': no countdown: ' + JSON.stringify(t.filter(Boolean)));
+    if (!line(t, 'Starts in 6. Any key stops')) fail('1 ' + tag + ': no countdown: ' + JSON.stringify(t.filter(Boolean)));
     const r = go({ card: { image: K[c] }, maxT: 90e6 });
     if (check(r, '1 ' + tag, STOCK, 7, 0, 'CLASSIC ')) console.log('1 ' + tag + ': Classic from ROMS/CLASSIC after the countdown: bank 2 = the two files, map HOME + EXROM from bank 2, stock EXROM; hand-over at ' + r.handover.T + ' T-states');
   }
@@ -439,6 +453,17 @@ if (part === 'cartctl') {
   console.log('cartctl ' + Math.round((Date.now() - t0) / 1000) + ' s');
 }
 
+if (part === 'menureg') {
+  // menureg (Verilator): register $0A of the pair ($42 then $BD) reaches ts_romctl's menu event (fpga/sim/boot/menureg_bench.cpp)
+  const { toolsOk } = await import('../fpga/sim/t80/lib.mjs');
+  if (!toolsOk()) { console.log('NOT RUN: yosys, ghdl or verilator not found (set FPGA_TOOLS or see fpga/TOOLS.md)'); process.exit(77); }
+  const { buildBoardBench } = await import('../fpga/sim/board/build.mjs');
+  const b = await buildBoardBench({ name: 'menureg', top: 'menureg_top', prefix: 'Vmenureg', files: ['fpga/sim/boot/menureg_top.v', 'fpga/rtl/board/ts_gw.v', 'fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v'], cpp: 'fpga/sim/boot/menureg_bench.cpp', args: ['-Wno-WIDTH', '-Wno-PINMISSING'] });
+  const r = spawnSync(b.exe, [], { cwd: ROOT, encoding: 'utf8' }); process.stdout.write(r.stdout);
+  if (r.status !== 0) fail('menureg: the bench exited ' + r.status + ' ' + r.stderr.slice(-300));
+  console.log('menureg ' + Math.round((Date.now() - t0) / 1000) + ' s');
+}
+
 if (part === 'cartboot') {
   // cartboot (F-223): the whole way on the board's form. BOOT_RUN with the real boot program and a card that has CLASSIC and CARTS/TEST.DCK; C, 1 typed in the menu; after the hand-over 200 frames equal
   // the JS machine with that cartridge inserted: our test cartridge runs to its end (every line OK, both counts).
@@ -504,7 +529,7 @@ if (part === 'boot') {
   // a refused set's row has a red number: rowAttr is -1 there, and cells 2 (the number) and 4 (the name) are checked
   const screenOf = (names, hl, refused, msg = '', msgAttr = 0x38) => { const t = BLANK.slice(), a = Array(24).fill(0x38), cells = [], n = names.length;
     t[0] = ' '.repeat(23) + '######'; t[1] = IN('TS2068') + ' '.repeat(14) + '######'; a[0] = a[1] = -1;      // the colour bars (their attributes: tests/fpga-menu.mjs)
-    t[21] = IN('S Setup'); t[23] = IN('Hold S1 2 seconds for menu'); ['Classic', ...names].forEach((x, i) => { t[rowOf(i, n)] = IN((i) + '  ' + x); }); a[rowOf(hl, n)] = 0x28;
+    t[21] = IN('S Setup'); t[23] = IN('Back here: hold S1 2 seconds'); ['Classic', ...names].forEach((x, i) => { t[rowOf(i, n)] = IN((i) + '  ' + x); }); a[rowOf(hl, n)] = 0x28;
     for (const i of refused) { const r = rowOf(i, n); a[r] = -1; cells.push([r, 2, i === hl ? 0x2A : 0x3A], [r, 4, i === hl ? 0x28 : 0x38]); }
     t[MSG] = IN(msg); a[MSG] = msg === '' ? 0x38 : msgAttr; return { t, a, cells }; };
   const C2NAMES = ['BADHOME', 'CLASSICX', 'EMPTY SET', 'Leap V2 (MIT)', 'LNXTEST'];
@@ -530,7 +555,7 @@ if (part === 'boot') {
   const COUNT = 360, digitAt = [6, 5, 4, 3, 2, 1].flatMap((n, k) => [[60 * k + 10, n], [60 * k + 56, n]]);      // (+10: the mixed-case menu takes a few frames to draw)
   { const { r, out } = snaps(digitAt.map(([f]) => f), { card: card2(), maxT: 60e6 });
     if (handedOver(r, '2')) {
-      for (const [f, n] of digitAt) { const t = out[f] ? rowText(out[f].mem, MSG) : '(no screen)'; if (t !== '  Starts in ' + n) fail('2: the countdown line at frame ' + f + ' is "' + t + '", wanted digit ' + n); }
+      for (const [f, n] of digitAt) { const t = out[f] ? rowText(out[f].mem, MSG) : '(no screen)'; if (t !== '  Starts in ' + n + '. Any key stops') fail('2: the countdown line at frame ' + f + ' is "' + t + '", wanted digit ' + n); }
       const hf = r.handover.frames - r.menuFrame0; if (hf < COUNT) fail('2: hand-over at menu frame ' + hf + ', before the countdown ended'); const loadT = r.handover.T - r.menuT0 - COUNT * FRAME; if (loadT < 0 || loadT > 4e6) fail('2: the load took ' + loadT + ' T-states');
       checkSet(r, [LV2[0], LV2[1], null], '2'); if (r.map !== 3 || r.banks !== 0 || r.name !== 'LEAPV2  ') fail('2: map ' + r.map + ' banks ' + r.banks + ' name "' + r.name + '"'); zeroRegs(r, '2');
       console.log('2: LEAPV2 after the countdown (menu frame ' + hf + '), bank 2 = the files, counter ' + r.counter.len + ' bytes sum 0x' + r.counter.sum.toString(16));
@@ -539,7 +564,7 @@ if (part === 'boot') {
   // 2b. no DEFAULT.TXT (card C4): the same countdown names Classic, and Classic starts at its end, not before
   { const { r, out } = snaps([4, 356], { card: { image: C['C4'] }, maxT: 60e6 });
     if (handedOver(r, '2b')) {
-      for (const [f, n] of [[4, 6], [356, 1]]) { const t = out[f] ? rowText(out[f].mem, MSG) : '(no screen)'; if (t !== '  Starts in ' + n) fail('2b: the countdown line at frame ' + f + ' is "' + t + '"'); }
+      for (const [f, n] of [[4, 6], [356, 1]]) { const t = out[f] ? rowText(out[f].mem, MSG) : '(no screen)'; if (t !== '  Starts in ' + n + '. Any key stops') fail('2b: the countdown line at frame ' + f + ' is "' + t + '"'); }
       const hf = r.handover.frames - r.menuFrame0; if (hf < COUNT || hf > COUNT + 30) fail('2b: hand-over at menu frame ' + hf + ', wanted just after ' + COUNT);
       if (r.name !== 'CLASSIC ' || r.map !== 0) fail('2b: started "' + r.name + '" map ' + r.map); zeroRegs(r, '2b');
       console.log('2b: digits 6 to 1, then Classic at menu frame ' + hf); } }
@@ -588,7 +613,7 @@ if (part === 'boot') {
 
   // 7. C3, C4 on the SDSC model
   { const { out } = snaps([30], { card: { image: C['C3'] }, menuAsked: true, maxFrames: 31, maxT: 60e6 }); const t = screenText(out[30].mem);
-    for (let i = 1; i <= 9; i++) if (t[4 + i] !== '  ' + i + '  S0' + i) fail('7 C3: row ' + (4 + i) + ' "' + t[4 + i] + '"'); if (t[14] !== '' || t[MSG] !== '') fail('7 C3: rows 14 and 16 "' + t[14] + '", "' + t[MSG] + '"'); }
+    for (let i = 1; i <= 9; i++) if (t[4 + i] !== '  ' + i + '  S0' + i) fail('7 C3: row ' + (4 + i) + ' "' + t[4 + i] + '"'); if (t[14] !== '  More than 9 sets: some hidden' || t[MSG] !== '') fail('7 C3: rows 14 and 16 "' + t[14] + '", "' + t[MSG] + '"'); }
   { const r = go({ card: { image: C['C4'], v1: true }, keys: [[10, 14, ['1']]], maxT: 60e6 }); if (handedOver(r, '7 C4 SDSC')) { checkSet(r, [LV2[0], LV2[1], null], '7 C4'); if (!r.card.v1) fail('7: not the SDSC model'); } }
   { const { r, out } = snaps([30], { card: { image: C['C5'] }, menuAsked: true, maxFrames: 31, maxT: 60e6 }); const t = screenText(out[30].mem); if (t[6] !== '  1  Leap V2 (MIT)') fail('7 C5: row 6 "' + t[6] + '"'); void r; }
   { const r = go({ card: { image: C['C5'] }, keys: [[10, 14, ['1']]], maxT: 60e6 }); if (handedOver(r, '7 C5 FAT16')) checkSet(r, [LV2[0], LV2[1], null], '7 C5'); }
@@ -596,7 +621,7 @@ if (part === 'boot') {
 
   // 7b. the widest menu: nine long names are cut with "..", and and the countdown line; a name of 26 characters is not cut
   { const { out } = snaps([30], { card: { image: makeCard('C7') }, maxFrames: 31, maxT: 60e6 }); const t = screenText(out[30].mem);
-    const rows = { 5: '  1  A very long name of a RO..', 7: '  3  Another name that runs p..', 8: '  4  Exactly twenty-six letters', 9: '  5  Twenty-seven letters her..', 16: '  Starts in 6' };
+    const rows = { 5: '  1  A very long name of a RO..', 7: '  3  Another name that runs p..', 8: '  4  Exactly twenty-six letters', 9: '  5  Twenty-seven letters her..', 16: '  Starts in 6. Any key stops' };
     for (const [r, w] of Object.entries(rows)) if (t[r] !== w) fail('7b C7: row ' + r + ' is "' + t[r] + '", wanted "' + w + '"'); }
   console.log('7b: nine long names are cut with "..", then the countdown');
 

@@ -143,6 +143,8 @@ wr_r1   equ VARS+1092       ; shared with store/card.inc
 wr_resp equ VARS+1093
 crc_bad equ VARS+1094
 sel     equ VARS+1095       ; the Setup page's row: 0 or 1
+lbar    equ VARS+1112       ; the list page's chosen row
+over    equ VARS+1113       ; 1: more than nine sets, some are not listed
 ochoice equ VARS+1096       ; its choices as it opened
 owait   equ VARS+1097
 saved   equ VARS+1098       ; 1: the menu says "Saved", once
@@ -195,7 +197,9 @@ START:  di
         ld a,$FF
         ld (neton),a
         ei
-SCAN:   ld a,6
+SCAN:   xor a
+        ld (over),a
+        ld a,6
         ld (waitw),a
         ld a,1
         ld (mnt),a
@@ -248,6 +252,7 @@ FAIL:   ld b,a
         ld (stat),a
         xor a                   ; a start or mount that failed shows the Classic row only (4.5 step 3), whatever sets were found before
         ld (ncnt),a
+        ld (over),a
         ld (hl_i),a
         ld (clok),a
         ld (defidx),a
@@ -281,6 +286,7 @@ FILL:   ld (hl),a
 
         include "shared/spi.inc"
         include "shared/sector.inc"
+        nop                     ; keeps CALL LD32 from assembling as DD 03 (fpga/build/boot.mjs refuses it: T80, F-19)
         include "shared/math32.inc"
         include "shared/mount.inc"
         include "shared/chain.inc"
@@ -419,6 +425,12 @@ CLFILES:xor a
 
 ; insert the set folder at HL into the sorted table
 INS:    ld (npt),hl
+        ld a,(ncnt)
+        cp 9
+        jr c,.some
+        ld a,1
+        ld (over),a
+.some:  ld hl,(npt)
         ld de,tmp
         call ENTCP
         ld c,0
@@ -1285,75 +1297,9 @@ CLS:    ld hl,$4000
         ld a,C_PLAIN
         ld bc,$02FF
         jp FILL
-TDRAW:  call CLS
-        ld a,(lkind)
-        or a
-        ld hl,S_TAPES
-        jr z,.ti
-        in a,($C7)
-        and 4
-        ld a,18
-        ld hl,S_CNONE
-        call nz,PUTS
-        ld hl,S_CARTS
-.ti:    ld a,ROW_TITLE
-        call PUTS
-        ld a,ROW_TITLE
-        ld b,C_BLUE
-        call SETATTR
-        ld c,0
-.l:     ld a,(tcnt)
-        cp c
-        jr z,.foot
-        ld a,c
-        add a,ROW_LIST
-        push bc
-        call ROWADDR
-        pop bc
-        ld a,c
-        add a,'1'
-        call PUTCH
-        inc e
-        inc e
-        push bc
-        ld a,c
-        push de
-        call TPTR
-        ex de,hl
-        pop de
-        ld b,8
-.n:     ld a,(hl)
-        call PUTCH
-        inc hl
-        djnz .n
-        pop bc
-        inc c
-        jr .l
-.foot:  ld a,14
-        ld hl,S_TPRESS
-        call PUTS
-        ld a,(tpage)
-        ld b,a
-        ld a,(tmore)
-        or b
-        ret z
-        ld a,16
-        ld hl,S_TMORE
-        jp PUTS
-
-; row MSGROW + 2: why a file was refused, else what is loaded (a tape and a cartridge take each other out)
+; row MSGROW + 2: what is loaded (a tape and a cartridge take each other out)
 TAPELINE:
-        ld a,(tlong)
-        or a
-        jr z,.n
-        ld hl,MSGS
-        call PICK
-        ld a,MSGROW+2
-        call PUTS
-        ld a,MSGROW+2
-        ld b,C_RED
-        jp SETATTR
-.n:     in a,($C7)
+        in a,($C7)
         ld c,a
         bit 2,c
         ld hl,S_CARTC
@@ -1397,84 +1343,7 @@ KEYUP:  call WAITF
         jr nz,KEYUP
         ret
 
-; the pages T and C: pick a tape or a cartridge, SPACE for more, 0 goes back; N on page C takes the cartridge out
-CARTMENU:
-        ld a,1
-        jr LMENU
-TAPEMENU:
-        xor a
-LMENU:  ld sp,$8000
-        ld (lkind),a
-        ld hl,tcl
-        ld de,PAT_TAP
-        or a
-        jr z,.set0
-        ld hl,crcl
-        ld de,PAT_DCK
-.set0:  ld (lext),de
-        ld de,lcl
-        ld bc,4
-        ldir
-        xor a
-        ld (tpage),a
-        ld (tlong),a
-.page:  call TLIST
-        call TDRAW
-        call KEYUP
-.k:     call WAITF
-        call GETKEY
-        cp 12
-        jr z,.next
-        cp 14
-        jr z,.none
-        cp 10
-        jr nc,.k
-        or a
-        jr z,.back
-        ld hl,tcnt
-        cp (hl)
-        jr z,.pick
-        jr nc,.k
-.pick:  ld b,a
-        ld a,(lkind)
-        or a
-        ld a,b
-        jr z,.tp
-        call CLOAD              ; a cartridge runs only under Classic: a file taken starts it at once (a refused one, or no Classic: the menu)
-        ld a,(tlong)
-        or a
-        jr nz,.back
-        call NOCLASS
-        jr z,.back
-        call KEYUP
-        ld a,1                  ; (a read error then goes back to a menu with no countdown)
-        ld (masked),a
-        call DRAWALL
-        jp CLASSIC
-.tp:    call TLOAD
-.back:  call KEYUP
-        ld a,1                  ; no countdown after a visit to this page
-        ld (masked),a
-        jp MENU
-.none:  ld a,(lkind)
-        or a
-        jr z,.k
-        in a,($C7)
-        and 4
-        jr z,.k
-        call CEJECT
-        jr .back
-.next:  ld a,(tmore)
-        or a
-        jr z,.first
-        ld a,(tpage)
-        inc a
-        jr .set
-.first: xor a
-.set:   ld (tpage),a
-        jr .page
-
-; LOADING on row 16 of a list page, over SPACE: MORE
+; LOADING on row 16 of a list page
 LOAD16: ld a,16
         call CLRROW
         ld a,16
@@ -1818,11 +1687,10 @@ TLOAD:  dec a
         or l
         or e
         jr nz,.load
-        pop de                  ; an empty file: nothing
-        pop hl
-        ret
+        ld a,4                  ; an empty file
+        jr .no
 .big:   ld a,1
-        ld (tlong),a
+.no:    ld (tlong),a
         pop de
         pop hl
         ret
@@ -1953,6 +1821,11 @@ DRAW0:  call CLS
         ld a,(ncnt)
         cp c
         jr nc,.sl
+        ld a,(over)
+        or a
+        ld a,14
+        ld hl,S_OVER
+        call nz,PUTS
         ld a,MSGROW
         ld (msgrow),a
         ld a,(stat)             ; a problem, if there is one: the card's own first
@@ -2125,7 +1998,7 @@ ANSWERQ:ld a,(nbuf)
         ld (neton),a            ; (shown on the Setup page)
         ret
 
-; poll the keys: A = digit 0-9, 10 for ENTER, $FF for none; (csh) = CAPS SHIFT down
+; poll the keys: A = digit 0-9, 10 for ENTER, 11 T, 12 SPACE, 13 C, 14 N, 15 S, 16 ESC, $FF for none; (csh) = CAPS SHIFT down
 GETKEY: ld bc,$FEFE
         in a,(c)
         cpl
@@ -2168,9 +2041,15 @@ GETKEY: ld bc,$FEFE
         ld bc,$7FFE             ; SPACE
         in a,(c)
         bit 0,a
+        jr nz,.ent
+        ld b,$FE
+        in a,(c)
+        rra
+        ld a,16                 ; ESC (CAPS SHIFT + SPACE)
+        ret nc
         ld a,12
-        ret z
-        ld bc,$BFFE
+        ret
+.ent:   ld bc,$BFFE
         in a,(c)
         cpl
         and 1
@@ -2186,7 +2065,15 @@ GETKEY: ld bc,$FEFE
         or a
         ld a,$FF
         ret
-.h:     ld a,(hl)
+.h:     ld b,$FE                ; CAPS SHIFT again: an arrow presses both at once, maybe between the two reads
+        in a,(c)
+        cpl
+        and 1
+        ld b,a
+        ld a,(csh)
+        or b
+        ld (csh),a
+        ld a,(hl)
         scf
         ret
 
@@ -2202,7 +2089,9 @@ DRAWCD: ld b,C_BLUE
         ld hl,S_IN              ; the highlighted row says what
         call PRS
         ld a,(cdn)
-        jp PRNUM
+        call PRNUM
+        ld hl,S_ANY
+        jp PRS
 
 ; RS: row 0 highlighted with no ROMS/CLASSIC: every second the card is tried again (SCAN, quiet: the screen is redrawn only when something changes)
 RETRYQ: ld a,(hl_i)
@@ -2298,9 +2187,13 @@ MENU:   ld sp,$8000
         ld a,c
         ld (pdown),a
         cp $FF
-        ld a,(csh)
         jr nz,.any
-        or a
+        push bc                 ; any other key too: all rows at once
+        ld bc,$00FE
+        in a,(c)
+        pop bc
+        cpl
+        and $1F
         jr z,.noany
 .any:   push bc
         call STOPCD
@@ -2885,6 +2778,7 @@ EXTAB:  dw $0068
         db $06,$32,$76,$10
         ASSERT $ <= $2000    ; EXCHK pages chunk 1 ($2000-$3FFF) away from the boot ROM: it and its table EXTAB must lie below
         include "setup.inc"
+        include "lists.inc"
 PAT_ROMS: db "ROMS       "
 PAT_DEF:  db "DEFAULT TXT"
 PAT_SPEED:db "SPEED   TXT"
@@ -2893,7 +2787,7 @@ PAT_TAPES:db "TAPES      "
 PAT_TAP:  db "TAP"
 PAT_CARTS:db "CARTS      "
 PAT_DCK:  db "DCK"
-MSGS:     dw S_TLONG, S_CBAD, S_CKIND     ; (tlong) 1-3
+MSGS:     dw S_TLONG, S_CBAD, S_CKIND, S_EMPTY     ; (tlong) 1-4
 WHYS:     dw S_NOROMS, S_HOMESZ, S_EXSZ, S_BANKSSZ, S_BIG, LBUF, S_PUTCARD     ; (rsn) 1-7; 6: LBUF, the words BNEEDS has built
 HELLOQ:   db $5A,0,1,2,0,1,1,$FB            ; HELLO, number 0, wire version 1, "first use" (fpga/NET_WIRE.md)
 STRIPEA:  db $3A,$16,$34,$25,$29,$0F,0      ; white, red, yellow, green, cyan, blue, white
@@ -2922,20 +2816,26 @@ WORDS:  db "MEMORY",0
         dw $0200
         db 0
 S_TITLE:  dz "TS2068"
-S_S1:     dz "Hold S1 2 seconds for menu"
+S_S1:     dz "Back here: hold S1 2 seconds"
 S_NEEDS:  dz "This machine lacks "
 S_IN:     dz "Starts in "
+S_ANY:    dz ". Any key stops"
+S_OVER:   dz "More than 9 sets: some hidden"
 S_LOADING:dz "Loading "
 S_RDERR:  dz "Card read error. Press a key"
-S_TPRESS: dz "Press 1-9, 0 goes back"
-S_TMORE:  dz "SPACE: more"
+S_LOAD:   dz "ENTER Load"
+S_START:  dz "ENTER Start"
+S_MORE:   dz "SPACE More"
+S_ESC:    dz "ESC Main menu"
+S_PAGE:   dz "  page "
 S_TAPES:  dz "Tapes"
 S_TAPEC:  dz "Tape "
 S_TAPEIN: dz ": 0, then LOAD"
 S_TLONG:  dz "Tape too long"
+S_EMPTY:  dz "Empty file"
 S_CBAD:   dz "Not a cartridge file"
 S_CKIND:  dz "Not this kind yet"
-S_CNONE:  dz "N takes it out"
+S_CNONE:  dz "N Take out"
 S_CARTS:  dz "Cartridges"
 S_CARTC:  dz "Cart "
 S_CARTIN: dz ": 0 starts it"

@@ -298,6 +298,7 @@ const TESTS = {
   'fpga-rom-stock': test([...MEM_HDL, ...ROM_HDL], ['stock'], 'fpga-rom'),     // RS: the card build (no block ROM) equals the JS machine at 1x, and boots Classic from a card
   'fpga-rom-cart': test([...MEM_HDL, ...ROM_HDL, 'tests/programs/manifest.mjs', 'tests/programs/files.mjs'], ['cart'], 'fpga-rom'),     // F-223: cartridge pages in bank 2 equal the JS machine with the cartridge inserted
   'fpga-rom-cartfive': stepEnd(test([...MEM_HDL, ...ROM_HDL, 'tests/programs/manifest.mjs', 'tests/programs/files.mjs'], ['cartfive'], 'fpga-rom')),     // F-223: the other four downloaded cartridges equal the lab (20 min)
+  'fpga-rom-menureg': test(['fpga/rtl/board/ts_gw.v', 'fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v', 'fpga/sim/boot/menureg_bench.cpp', 'fpga/sim/boot/menureg_top.v', 'fpga/sim/board/build.mjs'], ['menureg'], 'fpga-rom'),     // register $0A: back to the board's menu
   'fpga-rom-cartctl': test(['fpga/rtl/board/ts_romctl.v', 'fpga/rtl/board/ts_spi.v', 'fpga/sim/boot/cartctl_bench.cpp', 'fpga/sim/boot/cartctl_top.v', 'fpga/sim/board/build.mjs'], ['cartctl'], 'fpga-rom'),     // F-223: the cartridge's flags in ts_romctl
   'fpga-rom-cartboot': stepEnd(test([...BOARD_HDL, 'fpga/boot', 'fpga/store/card.inc', 'fpga/sim/boot', 'demos/cart-test.dck', 'tests/programs/manifest.mjs', 'tests/programs/files.mjs'], ['cartboot'], 'fpga-rom')),     // F-223: C, 1, 0 in the menu, then our test cartridge on the board's form equals the lab (16 min)
   'fpga-rom-map': test(ROM_HDL, ['map'], 'fpga-rom'),

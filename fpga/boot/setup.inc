@@ -32,8 +32,10 @@ SETUP:  ld sp,$8000
         call GETKEY
         cp 10
         jr z,.save
+        cp 16
+        jp z,.cancel            ; ESC
         or a
-        jp z,.cancel
+        jp z,.cancel            ; and 0, as before
         ld c,a
         ld a,(csh)              ; 5 to 8 are arrows only with CAPS SHIFT
         or a
@@ -67,7 +69,10 @@ SETUP:  ld sp,$8000
 .back:  call PREV
 .set:   ld (choice),a
         jr .redraw
-.wait:  ld a,b                  ; four values: three steps on is one back
+.wait:  ld a,(choice)           ; nothing starts by itself: there is no wait to choose
+        cp $FF
+        jp z,.k
+        ld a,b                  ; four values: three steps on is one back
         or a
         ld b,1
         jr z,.w
@@ -214,31 +219,31 @@ SDRAW:  call CLS
         jr z,.c
         ld hl,S_BAD
 .c:     call PRS
-        ld a,12
+        ld a,13
         ld hl,S_NET
         call PUTS
-        ld a,12
+        ld a,13
         call VALUE
-        ld a,(neton)
+        ld a,(neton)            ; $FF: no helper answered
+        cp $FF
+        ld hl,S_NONE
+        jr z,.n
         dec a
         ld hl,S_ON
         jr z,.n
         ld hl,S_OFF
 .n:     call PRS
-        ld a,13
+        ld a,15
         ld hl,S_BUILT
         call PUTS
-        ld a,13
+        ld a,15
         call VALUE
         ld hl,S_DATE
         call PRS
-        ld a,15
-        ld hl,S_S1
-        call PUTS
         ld a,21
         ld hl,S_SKEYS
         call PUTS
-        ld a,22
+        ld a,23
         ld hl,S_SKEYS2
         jp PUTS
 ; DE = column 13 of row A
@@ -284,10 +289,17 @@ SROWS:  ld a,4
         call PUTS
         ld a,6
         call VALUE
+        ld a,(choice)
+        cp $FF
+        ld a,'-'
+        jr z,.dash
         ld a,(waitw)
         call PRNUM
         ld hl,S_SECS
         call PRS
+        jr .shown
+.dash:  call PUTCH
+.shown:
         ld a,6
         ld c,1
 ; row A is setting C: the selected one has the bar and < >
@@ -991,8 +1003,8 @@ S_NONE:   dz "None"
 S_BAD:    dz "Bad"
 S_ON:     dz "On"
 S_OFF:    dz "Off"
-S_SKEYS:  dz "Arrows choose and change"
-S_SKEYS2: dz "ENTER Save   0 Cancel"
+S_SKEYS:  dz "Arrows change   ENTER Save"
+S_SKEYS2: dz "ESC Cancel"
 S_SAVED:  dz "Saved"
 S_SAVING: dz "Saving..."
 S_FULL:   dz "Not saved: the card is full"

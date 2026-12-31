@@ -12,7 +12,7 @@ module ts_gateway #(parameter SCLD2 = 0) (
   input  io_wr, input [7:0] io_addr, input [7:0] io_wdata, input io_rd_start, input io_rd_take,
   input  mem_on, input dma_on, input [7:0] mem_q, input mem_hit, input st0, input st1, input dma_go, input [2:0] ph, input tick, input [1:0] spd_base, input [1:0] ceil,       // F9: the memory part (the machine's ts_mapper: register read, flags) and whether the DMA is built ($04)
   // to ts_machine and the memory
-  output forget, output [7:0] sel_o, output gw_sel, output [7:0] gw_q, output ov_on, output ov_open, output [7:0] ov_page, output pat_on, output [15:0] pat_at, output [15:0] pat_tgt,
+  output forget, output [7:0] sel_o, output gw_sel, output [7:0] gw_q, output menu_go, output ov_on, output ov_open, output [7:0] ov_page, output pat_on, output [15:0] pat_at, output [15:0] pat_tgt,
   // the report's fields: the value of $32, the door, the entries
   output [7:0] r_bank, output [3:0] r_door, output [15:0] r_ent,
   // the second AY's sound, the new keys held (ts_keys) and $24 bit 0 to it
@@ -25,7 +25,7 @@ module ts_gateway #(parameter SCLD2 = 0) (
   wire report; wire [7:0] ay2_q;
   wire enter_ev, enter_b3, leave_err, stale_ev, hide_eff, cmd_on, in_door, s0_nz, s0_is1; wire [3:0] enter_which; wire [7:0] cmd_eff, cmd_o;
   wire [7:0] dma_q; wire dma_hit;
-  ts_gw #(.SCLD2(SCLD2)) u_gw (.stor(stor), .st_rsel(st_rsel), .st_ra(st_ra), .st_we_x(st_we_x), .st_wa(st_wa), .st_wd(st_wd), .st_q(st_q), .st_busy(st_busy), .io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .fast8(eff == 2'd3), .clk(clk), .rst(rst), .gw_on(gw_on), .banks(banks), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .spd_base(spd_base), .ceil(ceil), .mem_on(mem_on), .dma_on(dma_on), .mem_q(mem_q), .mem_hit(mem_hit), .dma_q(dma_q), .dma_hit(dma_hit), .gw_sel(gw_sel), .gw_q(gw_q),
+  ts_gw #(.SCLD2(SCLD2)) u_gw (.stor(stor), .st_rsel(st_rsel), .st_ra(st_ra), .st_we_x(st_we_x), .st_wa(st_wa), .st_wd(st_wd), .st_q(st_q), .st_busy(st_busy), .io_wr_start(io_wr_start), .sc_req(sc_req), .sc_we(sc_we), .sc_reg(sc_reg), .sc_wd(sc_wd), .sc_ack(sc_ack), .sc_rdata(sc_rdata), .sc_wait(sc_wait), .fast8(eff == 2'd3), .clk(clk), .rst(rst), .gw_on(gw_on), .banks(banks), .io_wr(io_wr), .io_addr(io_addr), .io_wdata(io_wdata), .io_rd_start(io_rd_start), .io_rd_take(io_rd_take), .spd_base(spd_base), .ceil(ceil), .mem_on(mem_on), .dma_on(dma_on), .mem_q(mem_q), .mem_hit(mem_hit), .dma_q(dma_q), .dma_hit(dma_hit), .gw_sel(gw_sel), .gw_q(gw_q), .menu_go(menu_go),
     .enter_ev(enter_ev), .enter_which(enter_which), .enter_b3(enter_b3), .leave_err(leave_err), .forget(forget), .stale_ev(stale_ev), .hide_eff(hide_eff),
     .ov_on(ov_on), .ov_open(ov_open), .cmd_eff(cmd_eff), .cmd_on(cmd_on), .in_door(in_door), .s0_nz(s0_nz), .s0_is1(s0_is1), .cmd_o(cmd_o), .door_o(r_door), .sel_o(sel_o), .report(report), .newkeys(newkeys), .ay2_q(ay2_q), .keys_quiet(keys_quiet));
   ts_ay2 u_ay2 (.clk(clk), .rst(rst), .wr(gw_on && io_wr && io_addr == 8'h2F && sel_o[7:4] == 4'h8), .r(sel_o[3:0]), .wd(io_wdata), .report(report), .hush(forget), .q(ay2_q), .sound(ay2_mix));

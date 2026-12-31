@@ -52,7 +52,8 @@ On a stock machine nothing is known to answer, and what a read returns is not re
 | `$02` / `$03` | scratch / the scratch value inverted (read only) |
 | `$04-$07` | parts fitted, 32 bits. `$04`: bit 0 memory, 1 new video, 2 more sound, 3 new keyboard, 4 DMA, 5 Raspberry Pi, 6 `*` commands, 7 storage (settable speed has no bit: `$09` says it). `$05`: bit 0 network |
 | `$08` / `$09` | CPU speed in use / the highest allowed (read only) |
-| `$0A-$0F` | kept for the machine |
+| `$0A` | back to the board's menu, as S1 held does: select it, write `$42` then `$BD` to `$2F` with no other write to `$27` or `$2F` between (`DI` around them). Reads `$01`; a machine without it reads 0. The lab has no menu and resets |
+| `$0B-$0F` | kept for the machine |
 | `$10-$17` | memory slot registers |
 | `$18` / `$19` / `$1A` | banks fitted (read only) / write protect, one bit a slot / memory version |
 | `$1B` | command ROM (read only): `$E1` = fitted; `0` = none; its banks are `$F0` up (`COMMANDS.md`) |

@@ -172,7 +172,7 @@ export function fitNewParts({ scld, sound = null, keyboard = null, banks = 0, sc
   // Memory: the mapper, then the video ROM over chunks 0-1, then the command hardware (its door patch goes over
   // whichever HOME is there). The door part last (it wraps the bus).
   const devices = [memory, home2, commands, ports, mouse, doors].filter(Boolean);
-  return { devices, added: { memory, video, commands, doors, storage: files, net: network, startup: doors, videoRom: home2, sound2: second, dma, keys, mouse } };
+  return { devices, added: { memory, video, commands, doors, storage: files, net: network, startup: doors, videoRom: home2, sound2: second, dma, keys, mouse, hwregs: ports } };
 }
 
 // Does the stock ROM still reach the same screen on this machine? Found out by booting it. It is written as a

@@ -8,7 +8,10 @@
 
 export const SELECT_PORT = 0x27, DATA_PORT = 0x2F;
 export const SIGNATURE = 0x4C, INTERFACE_VERSION = 1;
-export const REG = { signature: 0x00, version: 0x01, scratch: 0x02, inverted: 0x03, parts: 0x04, speed: 0x08, ceiling: 0x09 };
+export const REG = { signature: 0x00, version: 0x01, scratch: 0x02, inverted: 0x03, parts: 0x04, speed: 0x08, ceiling: 0x09, menu: 0x0A };
+// $0A: back to the board's menu, as S1 held does. Write the two values one after the other, with no other write to
+// the pair between. A read gives the version: a machine without it reads 0. The lab has no menu: the host resets.
+export const MENU_KEYS = [0x42, 0xBD], MENU_VERSION = 1;
 const SPEEDS = [1, 2, 4, 8];
 
 // The register map of the whole machine (docs/MACHINE_PLAN.md, section 3), by part bit: where each kind of part
@@ -45,6 +48,7 @@ export function createHardwarePorts(parts = []) {
     }
   }
   let selected = 0, scratch = 0, bus = null;
+  let menuArmed = false, menuAsked = false;
   const speedCode = (multiple) => SPEEDS.indexOf(multiple);
 
   function readRegister(r, tick) {
@@ -54,6 +58,7 @@ export function createHardwarePorts(parts = []) {
     if (r === REG.inverted) return scratch ^ 0xFF;
     if (r === REG.speed) return speedCode(bus.base);            // 0 while a tape plays
     if (r === REG.ceiling) return speedCode(bus.speed);
+    if (r === REG.menu) return MENU_VERSION;
     if (r >= REG.parts && r < REG.parts + 4) return (fitted >>> ((r - REG.parts) * 8)) & 0xFF;
     if (owner[r]) return owner[r].read(r, tick);
     return r >= 0x10 && r <= 0x17 ? 0xFF : 0;                // memory slots read "stock" with no memory fitted
@@ -69,11 +74,18 @@ export function createHardwarePorts(parts = []) {
     parts,
     ports: [claim(SELECT_PORT), claim(DATA_PORT)],
     attach(b) { bus = b; },
-    reset() { selected = 0; scratch = 0; bus?.setSetting(bus.speed); for (const part of parts) part.reset?.(); },
+    takeMenuAsked() { const asked = menuAsked; menuAsked = false; return asked; },   // the host looks once a frame
+    reset() { selected = 0; scratch = 0; menuArmed = menuAsked = false; bus?.setSetting(bus.speed); for (const part of parts) part.reset?.(); },
     onFrame(now) { for (const part of parts) part.tick?.(now); },          // once a frame: a part with work for a slow host asks again
     portRead: (port, tick) => ((port & 0xFF) === SELECT_PORT ? selected : readRegister(selected, tick)),
     portWrite(port, value, tick) {
+      const armed = menuArmed;
+      menuArmed = false;
       if ((port & 0xFF) === SELECT_PORT) selected = value;
+      else if (selected === REG.menu) {
+        if (value === MENU_KEYS[0]) menuArmed = true;
+        else if (armed && value === MENU_KEYS[1]) menuAsked = true;
+      }
       else if (selected === REG.scratch) scratch = value;
       else if (selected === REG.speed) bus.setSetting(SPEEDS[Math.min(value, SPEEDS.length - 1)]);
       else owner[selected]?.write(selected, value, tick);
