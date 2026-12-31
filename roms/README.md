@@ -49,16 +49,15 @@ holding no Timex code. The stock ROM files are never changed.
 ## LeapNext (dev ROM choice, part H1, 2026-12-11)
 `leapnext-0.rom` (16K HOME), `leapnext-1.rom` (8K EXROM) and `leapnext-banks.bin` (56K, seven 8K command-ROM banks, fitted
 the way `commands.bin` is) are built by the owner's LeapNext project (`~/Projects/LeapNext`, `node tools/build.mjs`),
-copied unchanged from its `out/build/`. LeapNext build id `6391bcb1effc` (`out/build/build.json`; LeapNext commit
-`5da8aa8`: a typed `:RAMDISK n` shows `RAM DISK nK` or `RAM DISK REMOVED`, and a typed line that ends without error and
-leaves the screen blank shows `OK`; on the card for the board, not tried there). It needs a machine with the SCLD 2 drawing
+copied unchanged from its `out/build/`. LeapNext build id `14803f4ff345` (`out/build/build.json`; LeapNext commit
+`72e1e45`: a typed `MENU` returns to the board's menu; on the card for the board, not tried there). It needs a machine with the SCLD 2 drawing
 commands. Sizes 16,384, 8,192 and 57,344 bytes. SHA-256:
 
 | File | SHA-256 |
 |---|---|
-| `leapnext-0.rom` | `6391bcb1effc792e8c8bd79a29909de172edcf8aebbe672d504db0e04301f58e` |
-| `leapnext-1.rom` | `96986aec43197d6dd05f11e0c807ed3cb51187e759889d07fac1a5cbb8e8b824` |
-| `leapnext-banks.bin` | `fbc59d49f9c0fdfe6b7eca85f3c44a22bc43dcad7d4c38dc39a866b39a4e4af0` |
+| `leapnext-0.rom` | `14803f4ff34518d837bcbd649e8b2c52b2f7b1305da4cd97761205b410d64ed0` |
+| `leapnext-1.rom` | `1652300d18ebbcd7bc2c353a4fbb59b3cfa30552642aabd4cc9806d6b4e27e77` |
+| `leapnext-banks.bin` | `225d1b2bf3bb57970d42f43d5b7d4f530c3a671d6587bf34ed7a2ac30ec662be` |
 
 LeapNext is a work in progress. Refresh the three files from a newer LeapNext build at its phase ends (and say the new
 build id here); `tests/leapnext.mjs` fails if the hashes here and the files disagree.
