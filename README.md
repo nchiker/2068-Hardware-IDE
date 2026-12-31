@@ -11,7 +11,7 @@ The front page, with pictures of the demos, is <https://nchiker.github.io/2068-H
 
 The machine also runs on a Tang Nano 20K board with an SD card and a Raspberry Pi Pico for a USB keyboard.
 
-- **Downloads and setup steps:** <https://nchiker.github.io/2068-Hardware-IDE/fpga/> (the download of 2026-12-31 adds a USB mouse, a way back to the board's menu from software (`*menu`)
+- **Downloads and setup steps:** <https://nchiker.github.io/2068-Hardware-IDE/fpga/> (the download of 2026-12-31 adds the LeapG desktop in place of Leap V2, a USB mouse, a way back to the board's menu from software (`*menu`)
   and tidier menu keys; the menu and `*menu` were tried on the board with it; its network part has only been tried with a pretend helper, and no real network connections work yet)
 - **Features in detail, what has been tried on a board and what has not:** [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md)
 - **Sources:** `fpga/`. LeapNext, its BASIC, is at <https://github.com/nchiker/LeapNext>.

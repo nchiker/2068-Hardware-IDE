@@ -14,7 +14,7 @@ It starts several ROMs from a menu:
 |---|---|---|---|---|
 | Classic (0) | the stock ROM | none. Nothing extra answers | no | no |
 | Classic + * commands | stock ROM plus `*` commands | all of it | yes | yes, with `SPEED.TXT` |
-| Leap V2 | the Leap V2 BASIC ROM | none. Nothing extra answers | no | yes, with `SPEED.TXT` |
+| LeapG desktop | a window desktop with its own programs | 512K, SCLD 2, DMA, speed, storage | yes | yes, with `SPEED.TXT` |
 | LeapNext (BASIC) | the LeapNext BASIC ROM | all of it | yes | yes, with `SPEED.TXT` |
 
 ## 2. Get running
@@ -24,8 +24,10 @@ It starts several ROMs from a menu:
 **Quick way.** The project website's FPGA page has three downloads:
 
 1. `ts2068-fpga.fs`, the bitstream for the board.
-2. `ts2068-card.zip`. Unzip it to the top of the card. It has the ROM sets, LeapNext included, the demo tapes `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`, the test cartridge, and `SPEED.TXT` for CLASSIC + * COMMANDS and LeapNext. All the card's files are listed in 7.4.
+2. `ts2068-card.zip`. Unzip it to the top of the card. It has the ROM sets, the LeapG desktop and LeapNext included, the demo tapes `CHIPS`, `SPRITES`, `FLIP` and `PICTURE`, the test cartridge, and `SPEED.TXT` for CLASSIC + * COMMANDS, the LeapG desktop and LeapNext. All the card's files are listed in 7.4.
 3. `pico_bridge.uf2`, the keyboard firmware.
+
+**The card zip of 2026-12-31** has the LeapG desktop in place of Leap V2; that set has not been tried on the board from this zip.
 
 **The download** (the second of 2026-12-28) has the bitstream of commit `f1877c5` and the card files of `960c481`. It has the newer menu (2.2, 2.3), the RAM disk `m:` (a re-save is now safe against a reset), the sprite overlap answer `$84` (`HIT`), stock `PRINT` and `PLOT` in picture modes 1 to 6 (stretched in modes 3-6) with the view scale register `$5A`, smaller use of the chip with no change in behaviour, a fix for lost video memory writes, a fix for sprite loops that showed nothing, LeapNext's `RAM DISK` and `OK` replies, and the network part. On this release bitstream the owner ran the check program (modes 3-6 seen on a monitor) and loaded a tape. A test build of the same source passed the Classic+* check program, modes 3-6 included, with the picture memory read back and no one at the monitor. **Not tried:** the new storage program's re-save on a board, LeapNext with this bitstream, the sprite-loop fix on a board, this card zip on a fresh card. Nothing has been tried on a Pi 400. Real network connections are not there yet: the network has passed on the board only with a pretend helper on the Pico, `pico_bridge.uf2` is the keyboard firmware alone (the menu shows the network as off), and a real network needs a Pico 2 W, not built. Saving on the Setup page has never been tried on a real card.
 
@@ -72,7 +74,7 @@ node tools/fpga-card.mjs DIR --leapnext PATH
   - LeapNext (build `6391bcb1effc`) is in the download's `ROMS/LEAPNEXT` folder, the same as this repo's `roms/`. Its source is at https://github.com/nchiker/LeapNext.
   - To build the card with LeapNext yourself, use `--leapnext roms`.
   - Leave `--leapnext` off for no LeapNext.
-- **For speed:** make a file `SPEED.TXT` holding `8` in `ROMS/CLASSICX`, `ROMS/LEAPNEXT` and `ROMS/LEAPV2`. Without it a set stays at 1x. CLASSIC (row 0) is always 1x.
+- **For speed:** make a file `SPEED.TXT` holding `8` in `ROMS/CLASSICX`, `ROMS/LEAPNEXT` and any set of your own (`ROMS/LEAPG` in the download has one). Without it a set stays at 1x. CLASSIC (row 0) is always 1x.
 - For tapes, make a folder `TAPES` and copy `.TAP` files into it. Use names of up to 8 characters (the menu shows short names). The whole card layout is in 7.4.
 - `ROMS/CLASSIC` must be there. The bitstream carries no stock ROM.
 
@@ -186,7 +188,7 @@ The stock AY chip (`SOUND`) has no recorded check of its own.
 
 ### 4.2 Registers
 
-All added hardware is behind two ports: `OUT 39,r` picks register r (port `$27`), and `OUT 47,v` / `IN 47` write and read it (port `$2F`). This works with CLASSIC + * COMMANDS and LeapNext. With CLASSIC and Leap V2 nothing answers.
+All added hardware is behind two ports: `OUT 39,r` picks register r (port `$27`), and `OUT 47,v` / `IN 47` write and read it (port `$2F`). This works with CLASSIC + * COMMANDS and LeapNext. With CLASSIC nothing answers.
 
 | Registers | For |
 |---|---|
@@ -624,7 +626,7 @@ CLOSE h
 |---|---|---|---|
 | CLASSIC (0) | no | yes | yes |
 | CLASSIC + * COMMANDS | yes | yes | no (taken out) |
-| LEAP V2 | no | never tried | no (taken out) |
+| LEAPG DESKTOP | yes | no | no (taken out) |
 | LEAPNEXT | yes | no | no (taken out) |
 
 `c:` is the folder `FILES` on the card. No computer is needed. `c:` needs `ROMS/STORAGE.BIN`; without it there is no `c:`.
@@ -726,12 +728,12 @@ DELETE "log.txt"
 |---|---|
 | `ROMS/<set>/` | one folder per menu entry (up to 9) |
 | `ROMS/CLASSIC` | the stock ROM (row 0). Must be there |
-| `ROMS/CLASSICX`, `LEAPV2`, `LEAPNEXT` | the other sets |
+| `ROMS/CLASSICX`, `LEAPG`, `LEAPNEXT` | the other sets |
 | `ROMS/DEFAULT.TXT` | line 1: the folder name the countdown starts, or `NONE`; line 2 (may be left out): seconds to wait, 3, 6, 10 or 30. Setup writes it |
 | `ROMS/STORAGE.BIN` | the program behind `c:` |
 | `TAPES/*.TAP` | tapes for the menu |
 | `CARTS/*.DCK` | cartridges |
-| `FILES/` | the `c:` drive (the download has `DEMO.TAP`, `TS2068.TAP`, `WOW.TAP`, `EARTH.TAP`, `EARTH.PAL`, `LEAPSHOW.BAS`) |
+| `FILES/` | the `c:` drive (the download has `DEMO.TAP`, `TS2068.TAP`, `WOW.TAP`, `EARTH.TAP`, `EARTH.PAL`, `LEAPSHOW.BAS`, and the desktop's `*.LGP` programs and `WELCOME.WRI`) |
 
 The download's `TAPES` holds `CHIPS`, `SPRITES`, `FLIP`, `PICTURE`, and `CARTS` holds `TEST.DCK`.
 
