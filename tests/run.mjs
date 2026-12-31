@@ -252,7 +252,7 @@ const TESTS = {
   'speed-regs': test(MACHINE),
   'speed-door-speed': alone(test([...TYPED, ...tapes('speed')])),
   'speed-cmd': test(TYPED),
-  'exit-cmd': test(TYPED),
+  'menu-cmd': test(TYPED),
   // Step J (docs/STEP_J_PLAN.md): the "@" functions, typed with real keys.
   'functions': test(TYPED),
   'functions-speed': test(TYPED),
