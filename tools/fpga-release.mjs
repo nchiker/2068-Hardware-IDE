@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 "use strict";
 // Ours, MIT. Makes the files the FPGA page offers, in site/fpga/: ts2068-card.zip (what goes on the SD card) and the .sha256 files.
-//   node tools/fpga-release.mjs [--leapnext PATH] [BITSTREAM.fs]
-// The card is tools/fpga-card.mjs's (with --leapnext, LeapNext's built ROM from PATH and ROMS/LEAPNEXT/SPEED.TXT), plus TAPES/ with four demo tapes, Leap V2's licence in ROMS/LEAPV2/ and ROMS/CLASSICX/SPEED.TXT (allows *speed 8).
+//   node tools/fpga-release.mjs [--leapnext PATH] [--leapg PATH] [BITSTREAM.fs]
+// --leapg takes a built LeapG-Next checkout (node tools/build-desk.mjs there): its ROM set goes to ROMS/LEAPG/ (with its licence), its programs and WELCOME.WRI to FILES/.
+// The card is tools/fpga-card.mjs's (with --leapnext, LeapNext's built ROM from PATH and ROMS/LEAPNEXT/SPEED.TXT), plus TAPES/ with four demo tapes and ROMS/CLASSICX/SPEED.TXT (allows *speed 8).
 // With BITSTREAM.fs, it is also copied to site/fpga/ts2068-fpga.fs and its checksum written. Needs sjasmplus and zip; no npm.
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -27,7 +28,7 @@ function checksum(name) {
   console.log(hash + '  ' + name);
 }
 
-function makeZip(leapnext) {
+function makeZip(leapnext, leapg) {
   const work = mkdtempSync(join(tmpdir(), 'fpga-release-'));
   try {
     const card = join(work, 'card');
@@ -40,7 +41,12 @@ function makeZip(leapnext) {
     for (const [to, from] of Object.entries(TAPES)) copyFileSync(join(ROOT, 'demos', from), join(card, 'TAPES', to));
     for (const demo of leapnext === null ? DEMOS : [...DEMOS, ...LEAPNEXT_DEMOS]) copyFileSync(join(ROOT, 'demos', demo), join(card, 'FILES', demo.split('/')[1]));
     writeFileSync(join(card, 'ROMS', 'CLASSICX', 'SPEED.TXT'), SPEED_CEILING);
-    copyFileSync(join(ROOT, 'roms', 'LICENSE-LEAP-V2.txt'), join(card, 'ROMS', 'LEAPV2', 'LICENSE.TXT'));
+    if (leapg !== null) {
+      cpSync(join(leapg, 'build', 'card', 'ROMS', 'LEAPG'), join(card, 'ROMS', 'LEAPG'), { recursive: true });
+      copyFileSync(join(leapg, 'LICENSE'), join(card, 'ROMS', 'LEAPG', 'LICENSE.TXT'));
+      const programs = join(leapg, 'build', 'lgp');
+      for (const f of readdirSync(programs)) copyFileSync(join(programs, f), join(card, 'FILES', f));
+    }
     const zip = join(OUT, ZIP_NAME);
     rmSync(zip, { force: true });                       // zip adds to an existing file
     execFileSync('zip', ['-q', '-r', '-X', zip, '.'], { cwd: card, stdio: 'inherit' });
@@ -50,13 +56,15 @@ function makeZip(leapnext) {
 const args = process.argv.slice(2);
 let leapnext = null; const li = args.indexOf('--leapnext');
 if (li >= 0) leapnext = args.splice(li, 2)[1] ?? '';
-if (args.length > 1 || leapnext === '') { console.log('usage: node tools/fpga-release.mjs [--leapnext PATH] [BITSTREAM.fs]'); process.exit(2); }
+let leapg = null; const gi = args.indexOf('--leapg');
+if (gi >= 0) leapg = args.splice(gi, 2)[1] ?? '';
+if (args.length > 1 || leapnext === '' || leapg === '') { console.log('usage: node tools/fpga-release.mjs [--leapnext PATH] [--leapg PATH] [BITSTREAM.fs]'); process.exit(2); }
 try {
   if (args.length === 1) {
     const from = resolve(args[0]), to = join(OUT, FS_NAME);
     if (from !== to) copyFileSync(from, to);
     checksum(FS_NAME);
   }
-  makeZip(leapnext);
+  makeZip(leapnext, leapg);
   checksum(ZIP_NAME);
 } catch (e) { console.error('fpga-release: ' + e.message); process.exit(1); }

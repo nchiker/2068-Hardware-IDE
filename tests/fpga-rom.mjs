@@ -972,7 +972,7 @@ if (part === 'rel') {
 
 if (part === 'card') {
   // card (Node, F7 part 6): tools/fpga-card.mjs on roms/ gives exactly the files and sizes of the brief; a FAT32 image made from its folder with mcopy -s is booted by the JS boot bench: the menu lists CLASSICX (refused: THIS MACHINE LACKS COMMANDS), LEAPNEXT
-  // (refused the same way; with the board's parts byte it starts) and LEAPV2; LEAPV2 loads and bank 2 equals the files. Planted: a HOME.ROM of 16,383 bytes must make the tool exit 1.
+  // (refused the same way; with the board's parts byte it starts); LeapNext then loads and bank 2 equals the files. Planted: a HOME.ROM of 16,383 bytes must make the tool exit 1.
   const { missingTools, makeCardFromDir } = await import('../fpga/sim/boot/cards.mjs');
   const miss = missingTools(); if (miss.length) { console.log('NOT RUN: ' + miss.join(', ') + ' not found'); process.exit(77); }
   const { buildBoot } = await import('../fpga/build/boot.mjs'); try { buildBoot(); } catch (e) { fail('the boot image does not build: ' + e.message); }
@@ -987,7 +987,7 @@ if (part === 'card') {
   else {
     const store = (await import('../fpga/build/store.mjs')).buildStore().bin;
     const { readBas, basicTape } = await import('../demos/basic-tape.mjs');
-    const want = { 'CARTS/TEST.DCK': readFileSync(ROOT + 'demos/cart-test.dck'), 'ROMS/CLASSIC/HOME.ROM': rd('ts2068-0.rom'), 'ROMS/CLASSIC/EXROM.ROM': rd('ts2068-1.rom'), 'FILES/DEMO.TAP': basicTape('demo', readBas(ROOT + 'fpga/store/demo.bas'), null), 'ROMS/STORAGE.BIN': store, 'ROMS/DEFAULT.TXT': 'CLASSIC\n', 'ROMS/CLASSICX/BANKS.BIN': rd('commands.bin'), 'ROMS/CLASSICX/NAME.TXT': 'Classic + * commands\n', 'ROMS/CLASSICX/NEEDS.TXT': 'COMMANDS\n', 'ROMS/LEAPV2/HOME.ROM': rd('leap-0.rom'), 'ROMS/LEAPV2/EXROM.ROM': rd('leap-1.rom'), 'ROMS/LEAPV2/NAME.TXT': 'Leap V2\n',
+    const want = { 'CARTS/TEST.DCK': readFileSync(ROOT + 'demos/cart-test.dck'), 'ROMS/CLASSIC/HOME.ROM': rd('ts2068-0.rom'), 'ROMS/CLASSIC/EXROM.ROM': rd('ts2068-1.rom'), 'FILES/DEMO.TAP': basicTape('demo', readBas(ROOT + 'fpga/store/demo.bas'), null), 'ROMS/STORAGE.BIN': store, 'ROMS/DEFAULT.TXT': 'CLASSIC\n', 'ROMS/CLASSICX/BANKS.BIN': rd('commands.bin'), 'ROMS/CLASSICX/NAME.TXT': 'Classic + * commands\n', 'ROMS/CLASSICX/NEEDS.TXT': 'COMMANDS\n',
       'ROMS/LEAPNEXT/HOME.ROM': rd('leapnext-0.rom'), 'ROMS/LEAPNEXT/EXROM.ROM': rd('leapnext-1.rom'), 'ROMS/LEAPNEXT/BANKS.BIN': rd('leapnext-banks.bin'), 'ROMS/LEAPNEXT/NAME.TXT': 'LeapNext (BASIC)\n', 'ROMS/LEAPNEXT/NEEDS.TXT': 'COMMANDS 512K SCLD2 DMA SPEED STORAGE\n' };
     const have = []; const walk = (d, p) => { for (const e of readdirSync(d)) { const q = d + '/' + e; if (statSync(q).isDirectory()) walk(q, p + e + '/'); else have.push(p + e); } }; walk(dir, '');
     const extra = have.filter((f) => !(f in want)), missing = Object.keys(want).filter((f) => !have.includes(f));
@@ -1006,22 +1006,16 @@ if (part === 'card') {
     if (!mem) fail('2: the menu never came up');
     else {
       const t = screenText(mem);
-      const rows = { 6: '  1  Classic + * commands', 8: '  2  LeapNext (BASIC)', 10: '  3  Leap V2' };       // sorted by the folders' names: CLASSICX, LEAPNEXT, LEAPV2
+      const rows = { 6: '  1  Classic + * commands', 8: '  2  LeapNext (BASIC)' };       // sorted by the folders' names: CLASSICX, LEAPNEXT
       for (const [r, w] of Object.entries(rows)) if (t[r] !== w) fail('2: menu row ' + r + ' is "' + t[r] + '", want "' + w + '"');
-      console.log('2: the card from the tool, booted by the JS boot bench: menu rows "' + t[6] + '", "' + t[8] + '", "' + t[10] + '"'); } }
-  // refusals, with the highlight moved by the key: key 1 = CLASSICX, key 3 = LEAPNEXT
+      console.log('2: the card from the tool, booted by the JS boot bench: menu rows "' + t[6] + '", "' + t[8] + '"'); } }
+  // refusals, with the highlight moved by the key: key 1 = CLASSICX, key 2 = LEAPNEXT
   for (const [key, why] of [['1', 'This machine lacks COMMANDS'], ['2', 'This machine lacks COMMANDS']]) {
     const out = {}; const r = runBoot({ card: { image: img, ncr: 8 }, keys: [[10, 14, [key]]], maxFrames: 60, maxT: 60e6, until: (R, T, mem, fn) => { if (R.menuFrame0 !== null && fn - R.menuFrame0 >= 50 && !out.mem) out.mem = Uint8Array.from(mem); return false; } });
     if (r.handover) fail('2: key ' + key + ' started a refused set');
     else if (!out.mem) fail('2: key ' + key + ': no screen');
     else { const t = screenText(out.mem); if (t[16] !== '  ' + why) fail('2: key ' + key + ': the message line is "' + t[16] + '", want "' + why + '"'); else console.log('2: key ' + key + ' (refused): "' + t[16].trim() + '"'); }
   }
-  { const r = runBoot({ card: { image: img, ncr: 8 }, keys: [[10, 14, ['3']]], maxT: 60e6 });
-    if (!r.ok || !r.handover) fail('2: LEAPV2 did not start: ' + (r.fail ?? []).join('; '));
-    else {
-      const l0 = rd('leap-0.rom'), l1 = rd('leap-1.rom'); let bad = -1; for (let i = 0; i < l0.length && bad < 0; i++) if (r.bank2[i] !== l0[i]) bad = i; for (let i = 0; i < l1.length && bad < 0; i++) if (r.bank2[0x4000 + i] !== l1[i]) bad = 0x4000 + i;
-      if (bad >= 0) fail('2: bank 2 differs from the files at 0x' + bad.toString(16)); else if (r.map !== 3 || r.name !== 'LEAPV2  ') fail('2: map ' + r.map + ' name "' + r.name + '"'); else console.log('2: LEAPV2 (key 3) loads from the tool\'s card: bank 2 equals leap-0.rom and leap-1.rom, map 3, name LEAPV2');
-    } }
   // 2b. the storage program from the card (fpga/STORAGE_BRIEF.md 7): a set with command banks gets ROMS/STORAGE.BIN to bank 2 pages 252-255 and bit 4 of $C7; a set without banks, a missing
   // or a damaged file: not loaded, and the set starts all the same
   { const { writeFileSync: wf } = await import('node:fs'); const store = (await import('../fpga/build/store.mjs')).buildStore().bin;
@@ -1035,8 +1029,9 @@ if (part === 'card') {
       if (r.handover) { if (!inPlace(r)) fail('2b: bank 2 at $1F8000 is not STORAGE.BIN');
         const b = rd('commands.bin'); if (r.counter.len !== b.length || b.some((v, i) => r.bank2[0x10000 + i] !== v)) fail('2b: the banks or their counter are wrong (' + r.counter.len + ' counted)');
         console.log('2b: Classic + * commands: STORAGE.BIN (' + store.length + ' bytes) in bank 2 at $1F8000, $C7 bit 4 set; hand-over at ' + r.handover.T + ' T-states, ' + (r.handover.T - r.menuT0 - 14 * FRAME) + ' from the key\'s release'); } }
-    { const r = start(img, '3'); started(r, 'Leap V2 (no banks)', false, 0); }
-    { const r = start(img, '2'); started(r, 'LeapNext', true, 7); if (r.handover) console.log('2b: LeapNext (key 2) starts from the menu with the board\'s parts byte $' + fitByte.toString(16).toUpperCase() + ': 7 banks, storage loaded'); }
+    { const r = start(img, '0'); started(r, 'Classic alone (no banks)', false, 0); }
+    { const r = start(img, '2'); started(r, 'LeapNext', true, 7); if (r.handover) { const h = rd('leapnext-0.rom'), e = rd('leapnext-1.rom'); if (h.some((v, i) => r.bank2[i] !== v) || e.some((v, i) => r.bank2[0x4000 + i] !== v)) fail('2b: bank 2 differs from the LeapNext files'); }
+      if (r.handover) console.log('2b: LeapNext (key 2) starts from the menu with the board\'s parts byte $' + fitByte.toString(16).toUpperCase() + ': 7 banks, storage loaded'); }
     const file = dir + '/ROMS/STORAGE.BIN', good = readFileSync(file);
     const bad = { 'one byte changed': (b) => { b[b.length - 1] ^= 1; return b; }, 'another version': (b) => { b[4] = 2; return b; }, 'cut short': (b) => b.subarray(0, b.length - 1), 'not ours': (b) => { b[0] = 0x58; return b; },
       'header only': (b) => b.subarray(0, 16), 'empty': () => Buffer.alloc(0), missing: null };

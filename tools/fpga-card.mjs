@@ -2,7 +2,7 @@
 //   node tools/fpga-card.mjs DIR [--leapnext [PATH]] [--apps [LEAPNEXT]]
 //   --apps adds ROMS/APPS/ (LeapNext's app build from LEAPNEXT/out/app/build, default ~/Projects/LeapNext; it runs a compiled .APP from c: with no editor; SPEED.TXT 8) and FILES/DEMO.APP, compiled here from demos/app/APPDEMO.BAS by LEAPNEXT/tools/app-export.mjs, so the two always match. Build LeapNext first (node tools/build.mjs there). An .APP runs only on the set of the build that made it.
 //   DIR must not exist or be an empty directory (the tool never opens a device and refuses paths under /dev). It writes ROMS/DEFAULT.TXT (CLASSIC), ROMS/CLASSIC/ (the stock ROM: roms/ts2068-0.rom and -1.rom; a --rom card build cannot start without it), ROMS/STORAGE.BIN (built from fpga/store: c: on the board,
-// needs sjasmplus), ROMS/CLASSICX/ (BANKS.BIN = roms/commands.bin, NAME.TXT, NEEDS.TXT COMMANDS), ROMS/LEAPV2/ (HOME.ROM, EXROM.ROM from roms/leap-0.rom and leap-1.rom, NAME.TXT), CARTS/TEST.DCK (demos/cart-test.dck, our test cartridge: the menu's key C; it shows each kind of cartridge page working and times a loop from the cartridge against RAM), and the folder FILES, where c: keeps its files, with DEMO.TAP in it (fpga/store/demo.bas, the demo and speed test: LOAD "c:demo"). With --leapnext, ROMS/LEAPNEXT/ from leapnext-0.rom, leapnext-1.rom and leapnext-banks.bin of PATH (default ~/Projects/LeapNext/out/build, read only: name the path only when the
+// needs sjasmplus), ROMS/CLASSICX/ (BANKS.BIN = roms/commands.bin, NAME.TXT, NEEDS.TXT COMMANDS), CARTS/TEST.DCK (demos/cart-test.dck, our test cartridge: the menu's key C; it shows each kind of cartridge page working and times a loop from the cartridge against RAM), and the folder FILES, where c: keeps its files, with DEMO.TAP in it (fpga/store/demo.bas, the demo and speed test: LOAD "c:demo"). With --leapnext, ROMS/LEAPNEXT/ from leapnext-0.rom, leapnext-1.rom and leapnext-banks.bin of PATH (default ~/Projects/LeapNext/out/build, read only: name the path only when the
 // owner has said so), NAME.TXT LeapNext (BASIC), NEEDS.TXT COMMANDS 512K SCLD2 DMA SPEED STORAGE (see LEAPNEXT_NEEDS). Every size is checked before anything is written (HOME 16,384, EXROM 8,192, BANKS a whole number of
 // 8,192-byte banks, 1 to 228); a wrong one exits 1. Then copy ROMS, CARTS and FILES to the root of the card (FAT32; SDXC cards come exFAT and must be reformatted FAT32). Exports layout() for the unit fpga-card.
 "use strict";
@@ -40,7 +40,6 @@ export function layout({ leapnext = null, apps = null } = {}) {
   const sets = [
     ['CLASSIC', { 'HOME.ROM': rom('ts2068-0.rom'), 'EXROM.ROM': rom('ts2068-1.rom') }],      // RS: the stock ROM, the menu's row 0; a set without its own HOME or EXROM takes them from here
     ['CLASSICX', { 'BANKS.BIN': rom('commands.bin'), 'NAME.TXT': 'Classic + * commands\n', 'NEEDS.TXT': 'COMMANDS\n' }],
-    ['LEAPV2', { 'HOME.ROM': rom('leap-0.rom'), 'EXROM.ROM': rom('leap-1.rom'), 'NAME.TXT': 'Leap V2\n' }],
   ];
   if (leapnext !== null) {
     const rd = (f) => file(leapnext, f);
