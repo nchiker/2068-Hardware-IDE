@@ -63,6 +63,8 @@ names:  db "tape",0
         dw tape
         db "speed",0            ; step H: after the hot words, which are in F0 (the search stops at the first bank with the name)
         dw speedcmd
+        db "exit",0
+        dw exitcmd
         db 0
 
 ; Two more doors, for an armed "c:" SAVE (the command hardware: core/command-hw.js). Stock's SAVE asks "Start tape, then press any key" and waits
@@ -1390,6 +1392,22 @@ speedcmd:
         call getreg
         ld c,a
         jr .put
+
+; *exit: back to the board's menu, as S1 held does (the lab resets). Register $0A (core/hwregs.js): $42 then $BD with no other write to the pair between.
+; A machine without it: J, and the program is untouched. Files still open are not closed.
+MENUREG    equ $0A
+exitcmd:
+        call ends
+        ld a,MENUREG
+        call getreg
+        cp 1
+        jp nz,refused
+        di                      ; no interrupt between the two values; the reset follows
+        ld a,$42
+        out (DATA),a
+        ld a,$BD
+        out (DATA),a
+        jr $
 
 tape:   call ends
         call fitted

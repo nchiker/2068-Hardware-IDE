@@ -67,6 +67,7 @@ no prefix is the tape and cannot be changed; `m:` is the RAM disk (E6, below). *
 | `CAT` or `CAT "c:"` | the files: name and size, "scroll?" as stock, then the free bytes (stock's own word, see "The plain words") |
 | `ERASE "c:name"` | delete a file (**F** if there is none) (stock's own word) |
 | `*tape` | let go of a file that is acting as the tape |
+| `*exit` | back to the board's menu, as S1 held 2 s (register `$0A`); the browser lab resets instead. **J** on a machine without it. It does not ask, and does not close files: save and `CLOSE #` first. **[T `tests/exit-cmd.mjs`]** |
 | `*speed n` | the CPU at n times stock: 1, 2, 4 or 8, up to the speed chosen in the app; no number: back to it (step H) | 3 |
 - **Reports:** F no such file or a bad name; J no card, or `m:` not made; R end of the file under `LOAD`; D `BREAK` (a file saved so far is kept, closed, as written: a header and part of a data block; stated, not a whole tape); 4 full.
 - **How:** the Extension ROM's own tape routines (W_TAPE `$0068`, R_TAPE `$00FC`) are the door; bank 3 does the file work. The door acts **only for a `c:`, `t:` or `m:` name** (armed, below) or while
