@@ -289,7 +289,7 @@ git checkout add87e2    # the card files; for the bitstream: git checkout c94766
 
   <h3>SD card</h3>
 <pre><code>node tools/fpga-card.mjs DIR</code></pre>
-  <p><code>DIR</code> must be new or empty. Copy its folders to the root of the card. To make the download itself, with the demo tapes (needs <code>zip</code>): <code>node tools/fpga-release.mjs --leapnext PATH</code> (the built LeapNext ROM files; leave it off for a zip without LeapNext; <code>--leapg PATH</code> adds a built LeapG-Next, whose source is not public) writes <code>site/fpga/ts2068-card.zip</code>.</p>
+  <p><code>DIR</code> must be new or empty. Copy its folders to the root of the card. To make the download itself, with the demo tapes (needs <code>zip</code>): <code>node tools/fpga-release.mjs --leapnext PATH</code> (the built LeapNext ROM files; leave it off for a zip without LeapNext; <code>--leapg PATH</code> adds a built <a href="https://github.com/nchiker/LeapG-Next">LeapG-Next</a>) writes <code>site/fpga/ts2068-card.zip</code>.</p>
 
   <h3>Bitstream</h3>
   <p>Install <b>Gowin EDA 1.9.11.03 Education</b> (free, non-commercial, from Gowin’s site). The build runs it as <code>~/.local/bin/gw_sh</code>, so make that file (change <code>G</code> to where you unpacked it) and <code>chmod +x</code> it:</p>
