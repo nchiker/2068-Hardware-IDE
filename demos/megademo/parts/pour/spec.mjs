@@ -7,5 +7,6 @@ import { skip } from '../road/cues.mjs';
 export default {
   asm: 'parts/pour/part.asm', bars: 8, mode: 2, defines: { SKIP: skip() },
   data: () => ({ TAB: art.tables(), SHAPE: art.shapes(), PATH: art.path() }),
-  checks: { rate: 60, budget: 205, at: { pictures: 4, missed: 2, lines: 0 }, same: false },
+  // HDL bench, with the real music: both ropes, 235 of 262.
+  checks: { rate: 60, budget: 240, at: { pictures: 4, missed: 2, lines: 0 }, same: false },
 };

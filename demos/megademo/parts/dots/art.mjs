@@ -16,10 +16,10 @@ const s8 = (b) => (b << 24) >> 24;
 const make = (f) => Array.from({ length: N }, (_, i) => f(i, i / N));
 const R = 50;
 const ball = make((i) => { const y = 1 - 2 * (i + 0.5) / N, r = Math.sqrt(1 - y * y), a = i * 2.39996; return [Math.cos(a) * r * R, y * R, Math.sin(a) * r * R]; });
-const ring = make((i) => { const a = (i >> 3) / 64 * 6.2832, b = (i & 7) / 8 * 6.2832, q = 40 + Math.cos(b) * 12; return [Math.cos(a) * q, Math.sin(b) * 12, Math.sin(a) * q]; });
+const ring = make((i) => { const a = (i >> 3) / 64 * 6.2832, b = (i & 7) / 8 * 6.2832, q = 46 + Math.cos(b) * 12; return [Math.cos(a) * q, Math.sin(b) * 12, Math.sin(a) * q]; });
 const cube = make((i) => { const x = i % 8, y = (i >> 3) % 8, z = i >> 6; return [(x - 3.5) * 8.4, (y - 3.5) * 8.4, (z - 3.5) * 8.4]; });
-const shell = make((i, k) => { const a = k * 37.7, r = 5 + k * 42; return [Math.cos(a) * r, (k - 0.5) * 64 * (1.2 - k * 0.5), Math.sin(a) * r]; });
-const waveAt = (i) => [(i % 32 - 15.5) * 2.6, ((i >> 5) - 7.5) * 4.6];
+const shell = make((i, k) => { const a = k * 37.7, r = 5 + k * 54; return [Math.cos(a) * r, (k - 0.5) * 64 * (1.2 - k * 0.5), Math.sin(a) * r]; });
+const waveAt = (i) => [(i % 32 - 15.5) * 3.3, ((i >> 5) - 7.5) * 4.6];
 const waveR = make((i) => Math.round(Math.hypot(...waveAt(i)) * 0.14 / 6.2832 * 256) & 255);
 const waveY = (r, f) => Math.round(Math.sin((r - f * 4.4) / 256 * 6.2832) * 15);
 const wave = make((i) => { const [x, z] = waveAt(i); return [x, waveY(waveR[i], 5 * SEG), z]; });
@@ -35,8 +35,8 @@ const word = (() => {
   });
 })();
 const line = make((i) => [0, (i - N / 2) * 0.2, 0]);
-const noise = (k, r) => make((i) => { const y = 2 * rnd(i + k) - 1, q = Math.sqrt(1 - y * y), a = rnd(i * 3 + k + 7) * 6.2832, l = r * (0.35 + 0.65 * rnd(i * 5 + k)); return [Math.cos(a) * q * l, y * l, Math.sin(a) * q * l]; });
-const SIGNED = [ball, ring, cube, shell, wave, word, line, noise(11, 40), noise(99, 46)];
+const noise = (k, r, wide = 1) => make((i) => { const y = 2 * rnd(i + k) - 1, q = Math.sqrt(1 - y * y), a = rnd(i * 3 + k + 7) * 6.2832, l = r * (0.35 + 0.65 * rnd(i * 5 + k)); return [Math.cos(a) * q * l * wide, y * l * (wide > 1 ? 0.75 : 1), Math.sin(a) * q * l * wide]; });
+const SIGNED = [ball, ring, cube, shell, wave, word, line, noise(11, 40), noise(99, 42, 1.4)];
 const SHAPES = SIGNED.map((s) => s.map((p) => p.map(byte)));
 
 export function shapes() {
@@ -85,14 +85,17 @@ export function frameRec(f) {
   let from = n ? n - 1 : 7, to = n, w = 256, moves = 0;
   if (t1 < 48) { w = Math.round(256 * smooth(t1 / 40)); moves = 1; }
   else if (!word_ && n !== 4 && f > BEAT && sn < 22) {          // scatter on the snare, and snap back
-    from = n; to = 8; moves = 1; w = sn < 18 ? Math.round(256 * Math.sin(sn / 18 * Math.PI) * 0.55) : 0;
+    from = n; to = 8; moves = 1; w = sn < 18 ? Math.round(256 * Math.sin(sn / 18 * Math.PI)) : 0;
   }
   if (n === 4 && t1 >= 48) moves = 2;
   const spin = t * 2.2 + Math.sin(t * 0.9);
-  const yaw = word_ ? Math.sin(spin * 0.8) * 0.35 : spin;
-  const tilt = word_ ? Math.sin(t * 2.5) * 0.16 : n === 4 ? 0.5 + Math.sin(t * 1.4) * 0.3 : 0.5 + Math.sin(t * 1.4) * 0.8;
+  const yaw = word_ ? Math.sin(spin * 0.8) * 1.0 : spin;
+  // how far each shape tips towards us (the wide ones less, or they leave the picture), eased into over the morph
+  const tips = (m) => (m === 4 ? [0.42, 0.22] : m === 1 || m === 3 ? [0.32, 0.28] : [0.5, 0.8]);
+  const eased = smooth(t1 / 40), tip = tips(n).map((v, i) => tips(Math.max(0, n - 1))[i] * (1 - eased) + v * eased);
+  const tilt = word_ ? Math.sin(t * 2.5) * 0.16 : tip[0] + Math.sin(t * 1.4) * tip[1];
   let amp = word_ ? 1.22 + kick * 0.09 : 1.29 + kick * 0.13;
-  let sway = Math.round(Math.sin(t * 1.8) * (word_ ? 4 : 24)), yawNow = yaw, tiltNow = tilt;
+  let sway = Math.round(Math.sin(t * 1.8) * (word_ ? 4 : 36)), yawNow = yaw, tiltNow = tilt;
   if (out >= 0) {                                              // the dots fall into one upright line
     from = 5; to = 6; moves = 1; const q = smooth(out / 11); w = Math.round(256 * q); sway = Math.round(sway * (1 - q)); yawNow = yaw * (1 - q); tiltNow = tilt * (1 - q); amp = 1.22 * (1 - q) + 1.3 * q;
   }

@@ -5,6 +5,7 @@ import { events, beats } from '../../music/score.mjs';
 import { fontBank } from '../../lib/font.mjs';
 import { CREDIT } from '../../layout.mjs';
 import { mix, rgbBytes } from '../../lib/art.mjs';
+import { bank as solidsBank } from '../solids/art.mjs';
 
 const FRAMES = 12 * 96, PHRASE = 3 * 96;
 const hex = (c) => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
@@ -26,8 +27,9 @@ export function shapes() {
     const shape = out.subarray((1 + n) * 256, (2 + n) * 256);
     const dot = (x, y) => { const col = (x - 2) >> 1, row = y - 1; return x >= 2 && col < 5 && row >= 0 && row < 14 && (font[(c.charCodeAt(0) - 32) * 16 + row] >> (6 - col)) & 1; };
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      if (dot(x, y)) shape[y * 16 + x] = y < 5 ? 15 : y < 8 ? 12 : y < 11 ? 14 : 9;
-      else if (x && y && dot(x - 1, y - 1)) shape[y * 16 + x] = 8;
+      // white, with a dark edge all round
+      if (dot(x, y)) shape[y * 16 + x] = 15;
+      else if ([-1, 0, 1].some((v) => [-1, 0, 1].some((u) => dot(x + u, y + v)))) shape[y * 16 + x] = 8;
     }
   });
   if (out.length > 8192) throw new Error('finale: too many letters');
@@ -43,7 +45,7 @@ function targets() {
     lines.forEach((text, row) => {
       if (text.length > 16) throw new Error('finale: a line of ' + text.length + ' letters, 16 fit');
       const x0 = 128 - text.length * 8;
-      [...text].forEach((c, i) => { if (c !== ' ') out.set([(x0 + i * 16) >> 1, row ? 162 : 12, 1 + CHARS.indexOf(c)], p * 192 + 3 * n++); });
+      [...text].forEach((c, i) => { if (c !== ' ') out.set([(x0 + i * 16) >> 1, row ? 162 : 20, 1 + CHARS.indexOf(c)], p * 192 + 3 * n++); });
     });
   });
   for (let n = 0; n < 64; n++) out.set([60, 88, 0], 4 * 192 + 3 * n);
@@ -64,7 +66,7 @@ function bars() {
 
 // bank 0: 4 bytes a frame: w (0-64, how far the sprites are into their words), the kick (0-15), the solid's size,
 // phrase (bits 0-2) and solid (bits 3-5: 0 gem, 1 cube, 2 star). Then the words and the bars' colours.
-export const AT_WORDS = 0x1200, AT_BARS = 0x1600;
+export const AT_WORDS = 0x1200, AT_BARS = 0x1600, AT_FLASH = 0x1A00, AT_BODY = 0x1B00;
 export function path() {
   const out = new Uint8Array(8192), kicks = beats(events('FINALE')).kicks;
   let since = 99;
@@ -81,6 +83,11 @@ export function path() {
   }
   out.set(targets(), AT_WORDS);
   out.set(bars(), AT_BARS);
+  // the border on the kick, as the film's but held well down: navy toward the gold, 16 steps, the last the brightest
+  out.set(rgbBytes(Array.from({ length: 16 }, (_, i) => mix(hex(0x0C1250), hex(0x8A5C18), Math.exp(-(15 - i) / 7)))), AT_FLASH);
+  // the solid's 72 colours, SOLIDS' own turned a new way for each of the four phrases
+  const body = solidsBank().subarray(0x1200, 0x1200 + 216);
+  [[0, 1, 2], [2, 0, 1], [1, 2, 0], [2, 1, 0]].forEach((turn, p) => out.set(Uint8Array.from(body, (_, i) => body[i - (i % 3) + turn[i % 3]]), AT_BODY + p * 216));
   return out;
 }
 
@@ -94,6 +101,6 @@ export function include(dir) {
     + page('ringyb', (i) => 95 + Math.sin(turn(i)) * 24 - Math.cos(turn(i)) * 30)
     + page('ringw', (i) => Math.sin(turn(i * 3)) * 7)
     + page('sprx', (i) => 120 + Math.cos(turn(i)) * 112)
-    + page('spry', (i) => 88 + Math.sin(turn(i)) * 62));
-  writeFileSync(dir + 'at.inc', 'AT_WORDS equ ' + AT_WORDS + '\nAT_BARS equ ' + AT_BARS + '\nSHAPES equ ' + (1 + CHARS.length) + '\n');
+    + page('spry', (i) => 88 + Math.sin(turn(i)) * 46));
+  writeFileSync(dir + 'at.inc', 'AT_WORDS equ ' + AT_WORDS + '\nAT_BARS equ ' + AT_BARS + '\nAT_FLASH equ ' + AT_FLASH + '\nAT_BODY equ ' + AT_BODY + '\nSHAPES equ ' + (1 + CHARS.length) + '\n');
 }

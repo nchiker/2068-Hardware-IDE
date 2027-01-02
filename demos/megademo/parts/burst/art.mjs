@@ -149,8 +149,8 @@ export function misc() {
   }
   // 3840: the title's colours: 6 turns of entries 16-31
   for (let k = 0; k < 6; k++) for (let e = 0; e < 16; e++) {
-    const v = e & 7, level = Math.min(7, 2 + ((v + k) % 6) + (e >= 8 ? 2 : 0));
-    out.set(rgb(shade(0xFF7A18, level / 7)), 3840 + k * 48 + e * 3);
+    const v = e & 7, level = Math.min(7, 3 + ((v + k) % 5) + (e >= 8 ? 2 : 0));
+    out.set(rgb(shade(0xFF9A30, level / 7)), 3840 + k * 48 + e * 3);
   }
   // 4128: entries 0-15: black, two stars, the border, orange 4-7, white hot 8-11
   const base = [0x000000, 0x706898, 0xB8B0E0, 0x000000];

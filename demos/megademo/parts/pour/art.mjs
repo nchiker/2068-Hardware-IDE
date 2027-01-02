@@ -1,5 +1,5 @@
 // POUR's data, after film/scenes/pour.mjs: the swing tables, the bars' bytes, the colours, the letters, and 32 bytes a
-// frame. The ropes swing a little less than the film's, so that they stay on the screen until the way out.
+// frame. The second rope is the mirror of the first (the part works it out); they swing so as to stay on the screen.
 "use strict";
 import { cues, smooth, rgbOf } from '../road/cues.mjs';
 import { tiles, glyph, mix, shade } from '../../film/screen.mjs';
@@ -12,7 +12,7 @@ const LETTERS = [...NAME.toUpperCase().replaceAll(' ', '')];
 const WIGGLE = (l) => l * 36 / (LEVELS - 1);             // the quick swing's size at level l
 
 // page 0-8: the slow swing at nine sizes; 9-17: the quick swing; 18-20: a row's place in them (rows x 1.26, 1.64, 2.97)
-// page 23: the backdrop row; 24: the wave behind (64 colours); 25-26: the metals (3 x 32)
+// page 23: the backdrop row; 24: the wave behind (64 colours); 25-26: the metals (4 x 24, the fourth the first again)
 export function tables() {
   const out = new Uint8Array(8192), page = (p) => out.subarray(p * 256);
   for (let i = 0; i < 256; i++) {
@@ -22,9 +22,9 @@ export function tables() {
     page(23)[i] = 96 + ((i >> 2) & 31);
   }
   for (let i = 0; i < 64; i++) out.set(rgbOf(mix(0x080418, 0x301858, Math.max(0, Math.sin(i / 32 * TAU)))), 24 * 256 + i * 3);
-  for (let m = 0; m < 3; m++) for (let i = 0; i < 32; i++) {
-    const across = Math.sin((i + 0.5) / 32 * Math.PI);
-    out.set(rgbOf(shade(METAL[m], Math.max(0, across * 0.9 + (i > 7 && i < 12 ? 0.15 : 0) - 0.05))), 25 * 256 + (m * 32 + i) * 3);
+  for (let m = 0; m < 4; m++) for (let i = 0; i < 24; i++) {
+    const across = Math.sin((i + 0.5) / 24 * Math.PI);
+    out.set(rgbOf(shade(METAL[m % 3], Math.max(0, across * 0.9 + (i > 5 && i < 9 ? 0.15 : 0) - 0.05))), 25 * 256 + (m * 24 + i) * 3);
   }
   return out;
 }
@@ -48,7 +48,7 @@ export function path() {
   for (let f = 0; f < FRAMES; f++) {
     const t = f / 60, kick = c.kick(f), wilder = smooth((f - 4 * 96) / 96), o = f - (FRAMES - BEAT);
     const apart = o > 0 ? smooth(o / (BEAT - 5)) : 0, grow = Math.min(1, f / 40), size = grow * (1 - apart * 0.7);
-    const centre = Math.round(128 - 16 + apart * 260);
+    const centre = Math.round(128 - 12 + apart * 260);
     const w = (v) => [v & 255, (v >> 8) & 255];
     const letters = [];
     words.forEach((word, line) => [...word].forEach((ch, i) => {

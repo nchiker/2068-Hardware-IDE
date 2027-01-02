@@ -12,7 +12,6 @@
         DEFINE M3D_SOLID
 MATHS   equ $E000                   ; slot 7: SOLIDS' bank (its art.mjs lays it out for $C000)
 BARBASE equ MATHS+$800
-FLASHES equ MATHS+$B00
 PAL120  equ MATHS+$1200
 MODELS  equ MATHS+$12E0
 MODELAT equ $2000                   ; ... so its models are this much further up
@@ -22,6 +21,7 @@ OLD1    equ $4200
 words   equ $4400                   ; 192: the phrase's words
 profs   equ $4500                   ; 256: its bars
 barbuf  equ $4600                   ; 128 x 3: the next picture's bands
+flashbuf equ $4800                  ; 48: the border's 16 steps
 SINK    equ $6000                   ; where a picture that has no dots yet rubs out: line 32
 VX      equ $3800
 VY      equ $3900
@@ -89,6 +89,11 @@ init:   ld a,2
         SLOT 4,$E2
         SLOT 5,$E3
         SLOT 6,$E4
+        SLOT 7,BANK_PATH
+        ld hl,MATHS+AT_FLASH
+        ld de,flashbuf
+        ld bc,48
+        ldir
         SLOT 7,BANK_SOLIDS
         ld hl,shapedma
         call FW_DMA
@@ -117,7 +122,7 @@ fullrect: db 0,0,255,191
 shapedma: db 1, 0,(BANK_SHAPE*32)&255,(BANK_SHAPE*32)>>8, 2, 0,0,6, 0,SHAPES,0, 0
 ; 0 black, 1 the border and the background, 8 the letters' shadow, 9-15 dots and letters
 pal0:   db 0,0,0, 16,24,104, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0
-        db 24,8,40, 232,72,40, 168,96,24, 60,120,170, 255,140,40, 120,230,255, 255,200,40, 255,255,240
+        db 24,8,40, 232,72,40, 224,144,40, 96,184,240, 255,140,40, 120,230,255, 255,200,40, 255,255,240
 
 ; ---------------------------------------------------------------- a picture a frame
 frame:  call clock
@@ -150,6 +155,7 @@ frame:  call clock
         ld (RESULT+0),hl
 .nomax: call FW_FLIP
         call barsout
+        call bodyout
 count:  SELREG $65
         in a,(DAT)
         ld hl,lastfr
@@ -198,6 +204,31 @@ clock:  ld hl,(F_NOW)
 .in:    ld (fc),hl
         ret
 
+; a new phrase: the solid's colours turned, just after the switch
+bodyout:
+        ld a,(newbody)
+        or a
+        ret z
+        xor a
+        ld (newbody),a
+        ld a,(phrase)
+        and 3
+        ld hl,MATHS+AT_BODY
+        ld de,216
+        inc a
+        jr .n
+.add:   add hl,de
+.n:     dec a
+        jr nz,.add
+        push hl
+        SLOT 7,BANK_PATH
+        pop hl
+        ld e,120
+        ld bc,72
+        call FW_PALETTE
+        SLOT 7,BANK_SOLIDS
+        ret
+
 ; the bars and the border's flash, just after the switch
 barsout:
         REG $42,16
@@ -214,7 +245,7 @@ barsout:
         add a,e
         ld e,a
         ld d,0
-        ld hl,FLASHES
+        ld hl,flashbuf
         add hl,de
         REG $42,1
         SELREG $43
@@ -245,6 +276,9 @@ picture:
         jr z,.same
         ld (hl),a
         ld e,a
+        ld a,1
+        ld (newbody),a
+        ld a,e
         add a,a
         add a,e                     ; x 3
         add a,a
@@ -467,6 +501,7 @@ solid:  ld a,128
 which:  db 4,2,6                    ; gem, cube, star (solids/art.mjs's models)
 
 ; ---------------------------------------------------------------- 64 sprites: a ring, and the words
+figures: db 1, 2, 3, 2, 1
 sprites:
         REG $60,0
         SELREG $61
@@ -475,6 +510,23 @@ sprites:
         add a,a
         add a,e                     ; x 3
         ld (ringat),a
+        ; how often the height goes round while the width goes once: a new figure each phrase
+        ld a,(phrase)
+        ld c,a
+        ld b,0
+        ld hl,figures
+        add hl,bc
+        ld b,(hl)
+        ld a,(ringat)
+        ld d,a
+        xor a
+.fm:    add a,d
+        djnz .fm
+        ld (ringy),a
+        ld a,(hl)
+        add a,a
+        add a,a
+        ld (.ys+1),a
         ld a,e
         add a,a
         add a,a
@@ -489,6 +541,10 @@ sprites:
         ld (ringat),a
         ld h,sprx>>8
         ld c,(hl)                   ; x
+        ld a,(ringy)
+        ld l,a
+.ys:    add a,4
+        ld (ringy),a
         ld h,spry>>8
         ld d,(hl)                   ; y
         ld a,(iy+2)                 ; its letter
@@ -692,6 +748,8 @@ spsave: dw 0
 ringat: db 0
 bobat:  db 0
 shape:  db 0
+ringy:  db 0
+newbody: db 0
 newx:   db 0
 yy:     db 0
 lastfr: db 0

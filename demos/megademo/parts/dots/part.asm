@@ -245,7 +245,13 @@ colours:
         add hl,de
         ld de,$E000
         add hl,de
-        REG $42,16
+        ld a,(F_VARIANT)            ; listed again: through the framework, which turns the colours
+        or a
+        jr z,.own
+        ld e,16
+        ld bc,192
+        jp FW_PALETTE
+.own:   REG $42,16
         SELREG $43
         ld bc,$0000+DAT
         otir                        ; 256 bytes

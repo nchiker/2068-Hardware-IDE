@@ -1,12 +1,14 @@
-; POUR (proof Q6 and the scene): every row of the picture is the row above it (a DMA copy in video memory) with a
-; 32-dot bar pushed over it, so the bar pours down as a rope (two ropes do not fit 60 a second: the plan's fall back). Row 0 starts from the backdrop. The name bounces in
-; sprite letters in front. Mode 2, 60 pictures a second. Data: art.mjs.
+; POUR (proof Q6 and the scene): every row of the picture is the row above it (a DMA copy in video memory) with two
+; 24-dot bars pushed over it, one the mirror of the other about the middle and in another metal, so the bars pour down
+; as two twined ropes. Row 0 starts from the backdrop. The name bounces in sprite letters in front. Mode 2, 60
+; pictures a second. Data: art.mjs.
         DEVICE NOSLOT64K
         include "frame.inc"
         include "data.inc"          ; BANK_TAB, BANK_SHAPE, BANK_PATH (3)
 
 LEN     equ 8*96
 ROWS    equ 176
+LIMIT   equ 209                     ; a rope's left dot is below this
 PATH    equ $6000                   ; slot 3: 256 records of 32 bytes a bank
 TAB     equ $8000                   ; slot 4: the tables' pages $80-$9A
 OFF1P   equ $92
@@ -45,7 +47,7 @@ init:   ld a,2
         xor a
         ld (dblack+7),a
         ld hl,text
-        ld de,$000F
+        ld de,$000D
         ld a,3
         call FW_CAPTION
         ld a,1
@@ -131,21 +133,27 @@ colours:
         cp (hl)
         jr z,.m
         ld (hl),a
-        ld l,a                      ; x 96
+        ld l,a
         ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld d,h
-        ld e,l
-        add hl,hl
+        add a,a                     ; metal x 72 (144 at most)
+        add a,a
+        add a,a
+        add a,l
+        add a,a
+        add a,a
+        add a,a
+        ld l,a
+        ld de,METALS                ; the first rope's 24 colours, then the next metal's for the second
         add hl,de
-        ld de,METALS
-        add hl,de
+        push hl
         ld e,32
-        ld bc,32
+        ld bc,24
+        call FW_PALETTE
+        pop hl
+        ld de,72
+        add hl,de
+        ld e,64
+        ld bc,24
         call FW_PALETTE
 .m:     ld hl,rec+12
         ld e,7
@@ -161,7 +169,7 @@ colours:
         ret nz
         inc a
         ld (capoff),a
-        REG $42,15
+        REG $42,13
         SELREG $43
         xor a
         out (DAT),a
@@ -221,6 +229,7 @@ picture:
         ld (a2s+1),a
         ld hl,(rec+0)
         ld (ac+1),hl
+        ld (ac2+1),hl
         ld a,(rec+2)
         ld hl,full
         bit 0,(hl)
@@ -308,23 +317,50 @@ a2s:    ld h,TAB>>8
         ld e,a
         add a,a
         sbc a,a
-        ld d,a
-ac:     ld hl,0
-        add hl,de                   ; its left dot
+        ld d,a                      ; DE = how far from the middle
+ac2:    ld hl,0                     ; the second rope: the mirror
+        or a
+        sbc hl,de
         ld a,h
         or a
-        jr nz,rowend                ; off the screen (only on the way out)
+        jr nz,.off
         ld a,l
-        cp 201                      ; past what is copied
-        jr nc,rowend
+        cp LIMIT
+        jr c,.on
+.off:   ld a,255
+.on:    ld (x2b+1),a
+ac:     ld hl,0
+        add hl,de                   ; the first rope's left dot
+        ld a,h
+        or a
+        jr nz,second                ; off the screen (only on the way out)
+        ld a,l
+        cp LIMIT                    ; past what is copied
+        jr nc,second
         ld a,(rowhi)
         ld h,a
-        ld de,32
+        ld de,24
         add hl,de
         ld sp,hl                    ; (interrupts are off)
-K = 15
-        DUP 16
+K = 11
+        DUP 12
         ld de,(33+2*K)*256+(32+2*K)
+        push de
+K = K-1
+        EDUP
+        ld sp,(spsave)
+second: ld a,(rowhi)
+        ld h,a
+x2b:    ld a,0
+        cp 255
+        jr z,rowend
+        ld l,a
+        ld de,24
+        add hl,de
+        ld sp,hl
+K = 11
+        DUP 12
+        ld de,(65+2*K)*256+(64+2*K)
         push de
 K = K-1
         EDUP
@@ -394,7 +430,13 @@ letters:
         ld a,d
         cp 32
         jr c,.l
-        REG $64,15                  ; shown, go, with the flip, the whole picture
+        ld a,(capoff)               ; the whole picture once the caption has gone: until then not over its lines
+        or a
+        ld a,7                      ; shown, go, with the flip
+        jr z,.cl
+        ld a,15
+.cl:    ld e,a
+        REG $64,e
         ret
 
 leave:  ld hl,blackc
@@ -404,7 +446,7 @@ leave:  ld hl,blackc
 blackc: db 0,0,0
 lowpal: ; entries 0-15: black, the letters' ramp 1-6, border 7, the letters' edge 14, white 15
         db 0,0,0, $FF,$F0,$90, $F9,$CD,$83, $F3,$AA,$76, $ED,$86,$6A, $E6,$63,$5D, $E0,$40,$50, $10,$08,$28
-        db 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0, $10,$08,$18, 255,255,255
+        db 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 255,255,255, $10,$08,$18, 255,255,255
 dshape: db 1
         db (BANK_SHAPE*8192) & 255, ((BANK_SHAPE*8192) >> 8) & 255, (BANK_SHAPE*8192) >> 16
         db 2
@@ -416,7 +458,7 @@ dfirst: db 1
         db 2, 0,0,0
         db 0,1,0, 0
 drow:   db 2, 0,0,0, 2, 0,0,0, 0,1,0, 0
-text:   db "Each row: the one above + a bar",0
+text:   db "Each row: the one above + 2 bars",0
 pathbank: db 0
 metal:  db 0
 capoff: db 0
