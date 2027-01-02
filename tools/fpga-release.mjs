@@ -3,7 +3,7 @@
 // Ours, MIT. Makes the files the FPGA page offers, in site/fpga/: ts2068-card.zip (what goes on the SD card) and the .sha256 files.
 //   node tools/fpga-release.mjs [--leapnext PATH] [--leapg PATH] [BITSTREAM.fs]
 // --leapg takes a built LeapG-Next checkout (node tools/build-desk.mjs there): its ROM set goes to ROMS/LEAPG/ (with its licence), its programs and WELCOME.WRI to FILES/.
-// The card is tools/fpga-card.mjs's (with --leapnext, LeapNext's built ROM from PATH and ROMS/LEAPNEXT/SPEED.TXT), plus TAPES/ with four demo tapes and ROMS/CLASSICX/SPEED.TXT (allows *speed 8).
+// The card is tools/fpga-card.mjs's (with --leapnext, LeapNext's built ROM from PATH and ROMS/LEAPNEXT/SPEED.TXT), plus the 2068 Leap demo in FILES/, TAPES/ with four demo tapes and ROMS/CLASSICX/SPEED.TXT (allows *speed 8).
 // With BITSTREAM.fs, it is also copied to site/fpga/ts2068-fpga.fs and its checksum written. Needs sjasmplus and zip; no npm.
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { write } from './fpga-card.mjs';
+import { build as buildLeap } from '../demos/megademo/build.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = join(ROOT, 'site', 'fpga');
@@ -41,6 +42,10 @@ function makeZip(leapnext, leapg) {
     for (const [to, from] of Object.entries(TAPES)) copyFileSync(join(ROOT, 'demos', from), join(card, 'TAPES', to));
     for (const demo of leapnext === null ? DEMOS : [...DEMOS, ...LEAPNEXT_DEMOS]) copyFileSync(join(ROOT, 'demos', demo), join(card, 'FILES', demo.split('/')[1]));
     writeFileSync(join(card, 'ROMS', 'CLASSICX', 'SPEED.TXT'), SPEED_CEILING);
+    // 2068 Leap (demos/megademo): LOAD "c:leap" reads the tape and its four data files from FILES
+    buildLeap('leap');
+    const leap = join(ROOT, 'demos', 'megademo', 'gen', 'leap');
+    for (const f of readdirSync(leap).filter((n) => /^LEAP\d*\.(TAP|DAT)$/.test(n))) copyFileSync(join(leap, f), join(card, 'FILES', f));
     if (leapg !== null) {
       cpSync(join(leapg, 'build', 'card', 'ROMS', 'LEAPG'), join(card, 'ROMS', 'LEAPG'), { recursive: true });
       copyFileSync(join(leapg, 'LICENSE'), join(card, 'ROMS', 'LEAPG', 'LICENSE.TXT'));
