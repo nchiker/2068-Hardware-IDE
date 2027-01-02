@@ -143,7 +143,12 @@ export async function startBrowser({ outDir, width = 1366, height = 768, limitMs
     httpBase: chrome.httpBase,
     window: (pick) => attach({ httpBase: chrome.httpBase, outDir, pick }),
     open: () => page.send('Page.navigate', { url }),
-    reload: () => page.send('Page.reload'),
+    // Page.reload answers before the old page is gone, so: mark the old one, and wait for a loaded page without the mark.
+    async reload(ms = 60000) {
+      await page.evaluate('(globalThis.beforeReload = true)');
+      await page.send('Page.reload');
+      if (!await page.waitFor(`!globalThis.beforeReload && document.readyState === 'complete'`, ms)) throw new Error('the page did not reload');
+    },
     close() { page.disconnect(); chrome.stop(); server.close(); setTimeout(chrome.remove, 200); },
   });
 }
