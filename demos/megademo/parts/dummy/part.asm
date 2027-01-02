@@ -1,0 +1,113 @@
+; A dummy part: stripes of one family of colours that scroll past, and a caption that stays. VARIANT 1 or 2.
+        DEVICE NOSLOT64K
+        include "frame.inc"
+
+        org $2000
+        jp init
+        jp frame
+        jp leave
+
+init:   ld a,2
+        call FW_MODE
+        ld hl,fixed
+        ld e,0
+        ld bc,16
+        call FW_PALETTE
+        ; 64 colours from 16 up: a ramp there and back
+        REG $42,16
+        SELREG $43
+        ld b,64
+        ld c,0
+.col:   ld a,c
+        cp 32
+        jr c,.up
+        ld a,63
+        sub c
+.up:    add a,a
+        add a,a                     ; 0..124
+        ld e,a
+        IF VARIANT == 1
+        add a,a
+        out (DAT),a                 ; red up fast
+        ld a,e
+        srl a
+        add a,20
+        out (DAT),a
+        ld a,e
+        add a,60
+        out (DAT),a
+        ELSE
+        srl a
+        out (DAT),a
+        ld a,e
+        add a,a
+        out (DAT),a
+        ld a,e
+        add a,40
+        out (DAT),a
+        ENDIF
+        inc c
+        djnz .col
+        ; the picture, drawn where it is not seen: 176 lines, colour 16 + ((x + 2y) / 4) and 63
+        ld c,24                     ; video bank (picture 1), 32 lines of 256 each
+        ld d,0                      ; line
+.bank:  REG $48,c
+        SLOT 7,$E0
+        ld hl,$E000
+.line:  ld a,d
+        add a,a
+        ld e,a                      ; 2y
+        IF VARIANT == 2
+        neg
+        ld e,a
+        ENDIF
+        ld b,0
+.dot:   ld a,e
+        inc e
+        rrca
+        rrca
+        and 63
+        add a,16
+        ld (hl),a
+        inc hl
+        djnz .dot
+        inc d
+        ld a,d
+        and 31
+        jr nz,.line
+        call FW_TICK
+        inc c
+        ld a,d
+        cp 192
+        jr nz,.bank
+        SLOT 7,$FF
+        REG $48,24
+        ld hl,text
+        ld a,3
+        ld de,$000F
+        call FW_CAPTION
+        call FW_FLIP
+        xor a
+        ld (offset),a
+        ret
+
+frame:  call FW_WAITFR
+        ld a,(offset)
+        add a,VARIANT
+        ld (offset),a
+        ld c,a
+        REG $68,c
+        REG $69,0
+        ret
+
+leave:  jp FW_FADE
+
+offset: db 0
+fixed:  db 0,0,0, 20,16,40, 60,20,30, 120,60,40, 20,60,90, 40,120,60, 180,150,40, 200,200,200
+        db 90,90,100, 255,120,60, 255,60,60, 60,200,255, 120,255,160, 255,220,90, 180,200,255, 255,244,214
+        IF VARIANT == 1
+text:   db "Part one. Any key: next. Q: out",0
+        ELSE
+text:   db "Part two. Any key: next. Q: out",0
+        ENDIF
+        SAVEBIN "part.bin", $2000, $-$2000

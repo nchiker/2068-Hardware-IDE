@@ -1,0 +1,23 @@
+# SECOND SUNRISE
+
+The showcase demo for the FPGA board. The plan: `docs/MEGADEMO_PLAN.md`. Step A is here: the framework, the loader, two
+dummy parts and five proofs of the risky effects. Not on the board yet, not tried on a Pi 400.
+
+CLASSIC + `*` COMMANDS, `SUNRISE.TAP` and `SUN1.DAT` in `FILES`, then `LOAD "c:sunrise"`. Any key: the next part.
+Q or Esc: back to BASIC.
+
+    node demos/megademo/build.mjs [--show sunrise|proofs|loadtime] [--part N]
+    node demos/megademo/verify.mjs [--show ...] [--part N]      the lab, by the typed keys, from noisy memory
+    node demos/megademo/bench.mjs [--show ...] [--part N]       the HDL bench: budgets and pictures (needs the FPGA tools)
+
+The `.TAP` files are kept here; the `.DAT` files are made into `gen/<build>/`.
+
+| File | What |
+|---|---|
+| `layout.mjs` | the one list of banks and builds |
+| `parts.mjs`, `parts/<name>/` | the parts: source, length, data |
+| `frame/` | `loader.asm` (stock RAM: reads the files, and the way back), `frame.asm` (slot 0: the part table, the clock and music, keys, shared routines), `frame.inc` (what a part may call) |
+| `music/` | the placeholder score (step B1 writes the real one) |
+| `lib/` | letters, music stream, PNG |
+
+A part is 8K at `$2000`: `jp init`, `jp frame`, `jp leave`. It calls `FW_TICK` (or `FW_SLICE`) at least once a frame.
