@@ -24,6 +24,8 @@ LOADER_EXIT equ $8003
         jp waitframe                ; $24
         jp ring                     ; $27
         jp palette                  ; $2A
+        jp blank                    ; $2D
+        jp clearhid                 ; $30
 
 ; ---------------------------------------------------------------- the show
 ; A = the first part
@@ -153,6 +155,8 @@ preset: call spritesoff
         REG $6A,0
         REG $6B,0
         REG $62,0
+        REG $63,0
+        REG $53,0
         REG $46,0
         call hidden
         xor a
@@ -496,8 +500,20 @@ clearpics:
         ld (cfill+7),a              ; picture 1 at $30000
         ld hl,cfill
         jp dmago
+; A = colour byte: the drawn (hidden) picture of F_MODE only
+clearhid:
+        ld (cfill+1),a
+        ld a,(F_DRAWN)
+        or a
+        jr z,clear0
+        ld a,3                      ; picture 1 at $30000
+        jr clearat
 ; picture 0 filled with cfill's byte. Z (nothing done) in mode 0
-clear0: ld a,(F_MODE)
+clear0: xor a
+; A = the high byte of the picture's address
+clearat:
+        ld (cfill+7),a
+        ld a,(F_MODE)
         or a
         ret z
         ld l,a
@@ -509,8 +525,6 @@ clear0: ld a,(F_MODE)
         inc hl
         ld d,(hl)                   ; length / 256
         ld (cfill+9),de
-        xor a
-        ld (cfill+7),a              ; picture 0
         ld hl,cfill
         call dmago
         or 1                        ; NZ
@@ -523,7 +537,7 @@ spritesoff:
         REG $64,0
         REG $60,0
         SELREG $61
-        ld bc,$0200+DAT             ; 512 zeroes
+        ld bc,$0000+DAT             ; 512 zeroes, 256 a turn
         ld d,2
         xor a
 .z:     out (DAT),a
@@ -580,6 +594,23 @@ fade:   REG $42,0
         pop de
         dec d
         jr nz,.step
+        ret
+
+; HL = 3 bytes (red, green, blue): all 256 palette entries that colour, at once (about 12 lines). The screen is then
+; one plain colour whatever is in the pictures, the sprites and the border.
+blank:  REG $42,0
+        SELREG $43
+        ld d,(hl)
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld h,(hl)
+        ld c,DAT
+        ld b,0                      ; 256 turns
+.b:     out (c),d                   ; (the port's high byte is not looked at)
+        out (c),e
+        out (c),h
+        djnz .b
         ret
 
 ; ---------------------------------------------------------------- the ring palette

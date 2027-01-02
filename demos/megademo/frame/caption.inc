@@ -76,6 +76,8 @@ cap_one:
         jr z,.p
         ld a,24
 .p:     ld c,a
+        ld a,(cap_len)              ; letters still to draw on this picture
+        ld (cap_left),a
         ld a,(F_MODE)
         add a,a
         add a,a
@@ -138,7 +140,12 @@ cap_one:
         add hl,de
         ld (cap_at),hl
         ld hl,(cap_text)
-.char:  ld a,(hl)
+.char:  ld a,(cap_left)             ; only as many as fit: never past the cut
+        or a
+        ret z
+        dec a
+        ld (cap_left),a
+        ld a,(hl)
         or a
         ret z
         inc hl
@@ -230,6 +237,7 @@ cap_text: dw 0
 cap_ink: db 0
 cap_paper: db 0
 cap_len: db 0
+cap_left: db 0
 cap_stride: db 0
 cap_narrow: db 0
 cap_base: dw 0

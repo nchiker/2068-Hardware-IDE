@@ -4,9 +4,12 @@
 //   node demos/megademo/build.mjs --show proofs    the proofs of step A: PROOFS.TAP and PRF1.DAT ...
 //   node demos/megademo/build.mjs --show loadtime  four full files, to time the card
 //   ... --part N                                   only part N of that build
+//   node demos/megademo/build.mjs --show NAME      one part by itself (a scene's builder: parts/NAME/spec.mjs)
 // The .TAP is written beside this file; the .DAT files and everything made go to gen/<build>/.
 "use strict";
-import { writeFileSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
+import { writeFileSync, readFileSync, mkdirSync, rmSync, readdirSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { basicTape } from '../basic-tape.mjs';
@@ -14,11 +17,43 @@ import { BANK_SIZE, BANKS, FILE_BANKS, FILES_MOST, FRAMES_A_BAR, SHOWS } from '.
 import { fontBank } from './lib/font.mjs';
 import { pack } from './lib/stream.mjs';
 import * as music from './music/placeholder.mjs';
-import { PARTS } from './parts.mjs';
+import { hasPart, partSpec } from './parts.mjs';
 
 export const HERE = fileURLToPath(new URL('.', import.meta.url));
 const DEMOS = fileURLToPath(new URL('../', import.meta.url));
 const ORG_LOADER = 0x8000;
+const MUSIC_MOST = 60;                       // register writes a frame of the score may make
+const require = createRequire(import.meta.url);
+
+// a build by name: one of layout.mjs's, or any part by itself (the files' names keep to the card's 8 letters)
+export function showNamed(name) {
+  if (SHOWS[name]) return SHOWS[name];
+  if (!hasPart(name)) throw new Error('no such build or part: ' + name + ' (' + Object.keys(SHOWS).join(', ') + ')');
+  return { tap: name.toUpperCase().slice(0, 8), prefix: name.toUpperCase().slice(0, 4), parts: [name], showtime: false, alone: true };
+}
+// a caption longer than the screen is wide is a mistake: every  db "...",0  of a part's sources is counted
+function captions(name, mode, dirs) {
+  const most = mode < 3 ? 32 : 64;
+  for (const dir of dirs) for (const file of readdirSync(dir).filter((f) => /\.(asm|inc)$/.test(f)))
+    for (const m of readFileSync(dir + '/' + file, 'utf8').matchAll(/^\s*(?:\.?\w+:)?\s*db\s+"([^"]*)"\s*,\s*0\s*(?:;.*)?$/gim))
+      if (m[1].length > most) throw new Error(name + ': caption of ' + m[1].length + ' letters, ' + most + ' fit in mode ' + mode + ' (' + file + '): "' + m[1] + '"');
+}
+// shared tables (sines, multiplying, perspective): shared/tables.mjs, if there is one, exports tables() -> { NAME: bytes }.
+// They go into banks 42-43, none across a bank's end; every part gets TAB_<NAME>_BANK and TAB_<NAME>_AT.
+function sharedTables(put) {
+  const file = HERE + 'shared/tables.mjs', equs = {}, filled = BANKS.tables.map(() => []);
+  if (!existsSync(file)) return equs;
+  let b = 0, at = 0;
+  for (const [name, bytes] of Object.entries(require(file).tables())) {
+    if (bytes.length > BANK_SIZE) throw new Error('table ' + name + ' is longer than a bank');
+    if (at + bytes.length > BANK_SIZE) { b++; at = 0; }
+    if (b >= BANKS.tables.length) throw new Error('the shared tables do not fit in ' + BANKS.tables.length + ' banks');
+    equs['TAB_' + name + '_BANK'] = BANKS.tables[b]; equs['TAB_' + name + '_AT'] = at;
+    filled[b].push([at, bytes]); at += bytes.length;
+  }
+  filled.forEach((list, i) => { if (!list.length) return; const bank = new Uint8Array(BANK_SIZE); for (const [o, bytes] of list) bank.set(bytes, o); put(BANKS.tables[i], bank); });
+  return equs;
+}
 
 export function symbols(path) {
   return Object.fromEntries(readFileSync(path, 'utf8').split('\n').map((l) => /^(\S+): EQU 0x([0-9A-F]+)/.exec(l)).filter(Boolean).map((m) => [m[1], parseInt(m[2], 16)]));
@@ -32,8 +67,7 @@ const equ = (o) => Object.entries(o).map(([k, v]) => k + ' equ ' + v + '\n').joi
 const sized = (bytes, size, what) => { if (bytes.length > size) throw new Error(what + ' is ' + bytes.length + ' bytes, over ' + size); return bytes; };
 
 export function build(showName = 'sunrise', { part = 0, log = () => {} } = {}) {
-  const show = SHOWS[showName];
-  if (!show) throw new Error('no such build: ' + showName + ' (' + Object.keys(SHOWS).join(', ') + ')');
+  const show = showNamed(showName);
   const entries = (part ? [show.parts[part - 1]] : show.parts).map((e) => typeof e === 'string' ? { part: e } : e);
   if (!entries[0]?.part) throw new Error('no part ' + part);
   const gen = HERE + 'gen/' + showName + (part ? '-' + part : '') + '/';
@@ -42,16 +76,19 @@ export function build(showName = 'sunrise', { part = 0, log = () => {} } = {}) {
   const put = (n, bytes) => { if (n > BANKS.last) throw new Error('bank ' + n + ' is past the last, ' + BANKS.last); if (banks.has(n)) throw new Error('bank ' + n + ' used twice'); const b = new Uint8Array(BANK_SIZE); b.set(bytes); banks.set(n, b); };
   const equs = { B_FRAME: BANKS.frame, B_MUSIC: BANKS.music, B_SAVEPAL: BANKS.savedPalette, B_FONT: BANKS.font };
   writeFileSync(gen + 'layout.inc', equ(equs));
+  const tables = sharedTables(put);
 
   // ---- the parts: their data into banks, their code at $2000
   let dataBank = BANKS.data;
   const made = new Map();                                    // a part listed twice is made once
+  let scratch = 0;
   for (const { part: name } of entries) {
     if (made.has(name)) continue;
-    const spec = PARTS[name], dir = gen + name + '/', bank = BANKS.code[made.size];
+    const spec = partSpec(name), dir = gen + name + '/', bank = BANKS.code[made.size];
     if (bank === undefined) throw new Error('more parts than code banks, ' + BANKS.code.length);
     mkdirSync(dir, { recursive: true });
-    const inc = { ...equs };
+    const inc = { ...equs, ...tables };
+    if (spec.scratch) { inc.BANK_SCRATCH = BANKS.last + 1 - spec.scratch; scratch = Math.max(scratch, spec.scratch); }
     const given = {};
     for (const [label, block] of Object.entries(spec.data?.() ?? {})) {
       const bytes = typeof block === 'function' ? block(given) : block;       // one that needs an earlier block's bank
@@ -61,14 +98,21 @@ export function build(showName = 'sunrise', { part = 0, log = () => {} } = {}) {
     writeFileSync(dir + 'data.inc', equ(inc));
     writeFileSync(dir + 'layout.inc', equ(equs));
     spec.include?.(dir);
+    captions(name, spec.mode, [...new Set([dirname(HERE + spec.asm), dir.slice(0, -1)])]);
     const code = assemble(spec.asm, dir, 'part', spec.defines);
     put(bank, sized(code.bytes, BANK_SIZE, name));
-    made.set(name, { code: bank, sym: code.sym });
+    made.set(name, { code: bank, sym: code.sym, spec });
   }
-  const parts = entries.map(({ part: name, variant = 0, bars = PARTS[name].bars }) => ({ name, variant, bars, ...made.get(name) }));
+  if (dataBank > BANKS.last + 1 - scratch) throw new Error('the data reaches bank ' + (dataBank - 1) + ', into the ' + scratch + ' scratch banks or past the last');
+  const parts = entries.map(({ part: name, variant = 0, bars = made.get(name).spec.bars }, i) => ({ name, variant, bars, index: part || i + 1, ...made.get(name) }));
 
   // ---- the music and the cues, the font
-  const tune = pack(parts.map((p) => music.part(p.bars)));
+  const scores = parts.map((p) => music.part(p.bars));
+  parts.forEach((p, i) => scores[i].forEach((regs, frame) => {
+    if (regs.length > MUSIC_MOST) throw new Error('the score writes ' + regs.length + ' registers in frame ' + frame + ' of ' + p.name + ', at most ' + MUSIC_MOST);
+    if (p.spec.samples && regs.some(([r]) => r >= 0x87 && r <= 0x8A)) throw new Error('the score writes the second AY\'s volumes or mixer in frame ' + frame + ' of ' + p.name + ', which plays samples there');
+  }));
+  const tune = pack(scores);
   sized(tune.bytes, 16 * BANK_SIZE, 'the music');
   for (let at = 0; at < tune.bytes.length; at += BANK_SIZE) put(BANKS.music + at / BANK_SIZE, tune.bytes.subarray(at, at + BANK_SIZE));
   put(BANKS.font, fontBank());
@@ -108,7 +152,7 @@ export function build(showName = 'sunrise', { part = 0, log = () => {} } = {}) {
   const tap = basicTape(show.tap.toLowerCase().slice(0, 10), [[10, 'CLEAR 32767: LOAD ""CODE : RANDOMIZE USR 32768: CLEAR 65367']], loader.bytes, ORG_LOADER);
   const tapName = show.tap + '.TAP';
   writeFileSync(gen + tapName, tap);
-  if (!part) writeFileSync(HERE + tapName, tap);
+  if (!part && !show.alone) writeFileSync(HERE + tapName, tap);
   log(tapName + ' ' + tap.length + ' bytes; ' + dats.map((d) => d.name + ' ' + Math.round(d.bytes.length / 1024) + 'K').join(', ') + '; framework ' + frame.bytes.length + ' bytes');
   return { show, showName, gen, banks, parts, loader, frame, dats, tapName, tap, kb, end: tune.end, starts: tune.starts };
 }

@@ -8,7 +8,7 @@
         include "layout.inc"
         include "loadlist.inc"      ; FILES, BANKS, KB, SHOWTIME, datname, barlen (generated)
 
-PARTMASK equ $93                    ; memory, video, DMA, storage
+PARTMASK equ $97                    ; memory, video, the second AY, DMA, storage
         MACRO LREG r, v
         ld a,r
         out (SELECT),a
@@ -33,6 +33,10 @@ main:   ld (oldiy),iy
         ld c,PARTMASK
         call findpart
         jp nz,nohw
+        ld a,$09                    ; the speed ceiling: on the board 1x unless the set's SPEED.TXT says more
+        call getreg
+        cp 3
+        jp c,slow
         ld a,$08
         call getreg
         ld (oldspeed),a
@@ -40,6 +44,9 @@ main:   ld (oldiy),iy
         ld a,$41
         call getreg
         ld (oldmode),a
+        ld a,$48
+        call getreg
+        ld (oldvbank),a
         ; the palette, kept
         LREG $15,B_SAVEPAL          ; slot 5
         LREG $42,0
@@ -75,8 +82,10 @@ main:   ld (oldiy),iy
         ld (badname+DIGIT),a
         LREG $C4,0
         LREG $CD,0
-        LREG $C2,C_ABORT
-        call ready
+        LREG $C2,C_ABORT            ; a file left open (by a run that was broken off) is let go: ABORT, then
+        call idle                   ; CLOSE, which the board ignores while BUSY
+        LREG $C2,C_CLOSE
+        call idle
         LREG $C4,0
         ld a,ST_DATA
         out (SELECT),a
@@ -127,7 +136,7 @@ main:   ld (oldiy),iy
         jr nz,.bank
 .closed:
         LREG $C2,C_CLOSE
-        call ready
+        call idle
         ld a,(fileno)
         inc a
         ld (fileno),a
@@ -342,15 +351,16 @@ secs:   db " SECONDS",0
         ENDIF
 
 ; ---- the troubles
-bad:    LREG $C2,C_ABORT
-        call ready
-        LREG $C2,C_CLOSE
-        call ready
+bad:    call letgo
         LREG $15,$FF
         ld hl,badname
         ld de,$5001
         call print
         ld hl,badmsg
+        call print
+        jr waitkey
+slow:   ld hl,slowmsg
+        ld de,$5000
         call print
         jr waitkey
 nohw:   ld hl,nohwmsg
@@ -371,8 +381,7 @@ waitkey:
 ; Q while loading: let go of the file, and back
 quitload:
         ld sp,(oldsp)
-        LREG $C2,C_ABORT
-        LREG $C2,C_CLOSE
+        call letgo
 ; ---- back to BASIC
 leave:  ld sp,(oldsp)
         di
@@ -403,11 +412,16 @@ leave:  ld sp,(oldsp)
         ld a,(oldmode)
         ld e,a
         LREG $41,e
+        ld a,(oldvbank)
+        ld e,a
+        LREG $48,e
+        call keysup                 ; (at 8x: before the speed goes back, so that it does not take seconds)
         ld a,(oldspeed)
         ld e,a
         LREG $08,e
+        jr .keys
 .plain: call keysup
-        ld a,($5C48)                ; BORDCR
+.keys:  ld a,($5C48)                ; BORDCR
         rrca
         rrca
         rrca
@@ -423,6 +437,17 @@ leave:  ld sp,(oldsp)
         ld iy,(oldiy)
         im 1
         ei
+        ret
+; the open file let go: ABORT, wait, CLOSE, wait. No key is looked at here (the Q may still be down)
+letgo:  LREG $C4,0
+        LREG $C2,C_ABORT
+        call idle
+        LREG $C2,C_CLOSE
+; wait while BUSY
+idle:   ld a,ST_STAT
+        call getreg
+        bit B_BUSY,a
+        jr nz,idle
         ret
 ; no key down for a while (a bounce or the key that ended the show must not reach BASIC)
 keysup: ld bc,0
@@ -444,6 +469,7 @@ title:  db "SECOND SUNRISE",0
 badmsg: db " is missing or damaged",0
 pressmsg: db "Press a key",0
 nohwmsg: db "This needs the TS2068 FPGA",0
+slowmsg: db "Put 8 in ROMS/CLASSICX/SPEED.TXT",0
 
 oldsp:  dw 0
 oldiy:  dw 0
@@ -453,6 +479,7 @@ oldbc:  dw 0
 oldsel: db 0
 oldspeed: db 0
 oldmode: db 0
+oldvbank: db 0
 saved:  db 0
 fileno: db 0
 bankno: db 0

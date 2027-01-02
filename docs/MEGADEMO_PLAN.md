@@ -136,7 +136,7 @@ Three big filled shapes tumble and swing round each other, lit from one side. Ea
 
 - **How:** 3D by the CPU, rows filled by the drawing engine. The bars are 88 bands whose colours move, so they cost almost nothing.
 - **Budget:** clear 30 C, about 400 rows 67 C, corners and edges 30 E, palette 8, 32 sparks 14 E, music 3.
-- **Caption:** "Solid 3D: three shapes, 60 pictures a second"
+- **Caption:** "Solid 3D, 60 pictures a second"
 - **Colours:** teal and magenta solids, gold bars on deep blue. **Out:** the star grows until one face fills the screen.
 
 ### 3. ROAD
@@ -163,7 +163,7 @@ We fall down a twisting, ribbed tunnel. Its far end swings about, and its light 
 
 - **How:** a table for each dot's angle and depth, read by the CPU; the mine is 36 sprites with new shapes each picture.
 - **Budget for a picture:** tunnel 395 V, shapes 21 C, records 4, music, palette and sway 20 E.
-- **Caption:** "11,000 texture dots, 30 times a second"
+- **Caption:** "11,000 texture dots, 30 a second"
 - **Colours:** steel and cyan, then ember. **Out:** the light at the end whites out the screen.
 - **The tightest scene.** If it misses, the tunnel drops to 128x80.
 
@@ -182,7 +182,7 @@ The line widens into a tall four-sided column that twists, untwists and whips fr
 
 - **How:** one row a line by DMA from 32 turns of the column, and one sound sample a line. Sound by three volumes of the second AY, as in the step A proof P2.
 - **Budget for a line:** row and sample about 930 of 1,792 ticks V. Colours and choosing the row 350 E.
-- **Caption:** "Sampled drums, one step on every line"
+- **Caption:** "Sampled drums, a step every line"
 - **Colours:** copper and turquoise, then lime and violet. **Out:** it stops face-on, and its pattern becomes the next scene's floor.
 
 ### 8. ROTOR
@@ -191,7 +191,7 @@ The pattern fills the screen and starts to spin, zoom and lurch, in and out on t
 
 - **How:** the CPU writes its own row code for each picture, because every row steps the same way.
 - **Budget for a picture:** floor 298 V, making the row code 10 E, swarm twice 40 E, music 6.
-- **Caption:** "Spin and zoom by the CPU, 64 sprites on top"
+- **Caption:** "CPU spin and zoom, 64 sprites"
 - **Colours:** black and yellow with red balls, then pink and sky blue. **Out:** it zooms in until one square fills the screen.
 
 ### 9. POUR
@@ -199,7 +199,7 @@ The pattern fills the screen and starts to spin, zoom and lurch, in and out on t
 Shaded bars pour down the screen like ropes of hot metal, folding over themselves. There are two, then they split and weave. Behind them a slow colour wave, in front a bouncing row of large letters made of sprites: the demo's name again, in a new face.
 
 - **Budget:** two ropes 150 C, letters 18 E, palette 8, music 3.
-- **Caption:** "Each row is the row above, plus a bar"
+- **Caption:** "Each row: the one above + a bar"
 - **Colours:** silver, copper, blue steel. **Out:** the ropes swing apart like a curtain.
 
 ### 10. THREAD

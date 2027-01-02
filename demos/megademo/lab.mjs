@@ -38,7 +38,7 @@ export function boot(made, { speed = 8, noise = true, without = [] } = {}) {
 }
 export function state(t) {
   const s = t.m.cpu.state, v = t.video();
-  return { iy: s.iy, im: s.im, i: s.i, mode: v.mode, link: v.link, base: t.m.bus.base };
+  return { iy: s.iy, im: s.im, i: s.i, mode: v.mode, link: v.link, base: t.m.bus.base, vbank: v.windowBase };
 }
 // the checks that the machine is BASIC's again
 export function checkBasic(t, before, check, label) {
@@ -48,6 +48,7 @@ export function checkBasic(t, before, check, label) {
   check(now.im === 1 && now.iy === 0x5C3A && now.i === before.i, label + ': IM ' + now.im + ' IY ' + now.iy.toString(16) + ' I ' + now.i.toString(16));
   check(now.mode === before.mode && now.link === before.link, label + ': video mode ' + v.mode + ', link ' + v.link);
   check(!v.sprites.on, label + ': sprites on');
+  check(now.vbank === before.vbank, label + ': video bank ($48) ' + now.vbank + ', was ' + before.vbank);
   check([...Array(256).keys()].every((n) => v.colour(n).join() === defaultColour(n).join()), label + ': palette not as it was');
   check(t.mem().slots.every((s) => s === 0xFF), label + ': memory slots ' + [...t.mem().slots]);
   check(now.base === before.base, label + ': CPU speed ' + now.base + ', was ' + before.base);

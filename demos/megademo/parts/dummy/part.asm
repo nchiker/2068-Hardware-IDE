@@ -7,7 +7,9 @@
         jp frame
         jp leave
 
-init:   ld a,2
+init:   ld hl,0
+        ld (RESULT+4),hl
+        ld a,2
         call FW_MODE
         ld a,(F_VARIANT)            ; listed a second time: a border of another colour
         add a,a
@@ -51,40 +53,40 @@ init:   ld a,2
         ENDIF
         inc c
         djnz .col
-        ; the picture, drawn where it is not seen: 176 lines, colour 16 + ((x + 2y) / 4) and 63
-        ld c,24                     ; video bank (picture 1), 32 lines of 256 each
-        ld d,0                      ; line
-.bank:  REG $48,c
+        ; the picture, drawn where it is not seen: 192 lines, colour 16 + ((x + 2y) / 4) and 63. One ramp of 512 bytes
+        ; in video bank 56, then each line is 256 of them by DMA from 2y (VARIANT 2: -2y): quick, so the cut is short
+        REG $48,56
         SLOT 7,$E0
         ld hl,$E000
-.line:  ld a,d
-        add a,a
-        ld e,a                      ; 2y
-        IF VARIANT == 2
-        neg
-        ld e,a
-        ENDIF
-        ld b,0
-.dot:   ld a,e
-        inc e
+.ramp:  ld a,l
         rrca
         rrca
         and 63
         add a,16
         ld (hl),a
         inc hl
-        djnz .dot
-        inc d
-        ld a,d
-        and 31
-        jr nz,.line
-        call FW_TICK
-        inc c
-        ld a,d
-        cp 192
-        jr nz,.bank
+        ld a,h
+        cp $E2
+        jr nz,.ramp
         SLOT 7,$FF
         REG $48,24
+        ld b,0                      ; y
+.line:  ld a,b
+        add a,a
+        IF VARIANT == 2
+        neg
+        ENDIF
+        ld (row+1),a
+        ld a,b
+        ld (row+6),a
+        ld hl,row
+        push bc
+        call FW_DMA
+        pop bc
+        inc b
+        ld a,b
+        cp 192
+        jr nz,.line
         ld hl,text
         ld a,3
         ld de,$000F
@@ -95,6 +97,9 @@ init:   ld a,2
         ret
 
 frame:  call FW_WAITFR
+        ld hl,(RESULT+4)            ; pictures
+        inc hl
+        ld (RESULT+4),hl
         ld a,(offset)
         add a,VARIANT
         ld (offset),a
@@ -103,9 +108,12 @@ frame:  call FW_WAITFR
         REG $69,0
         ret
 
-leave:  jp FW_FADE
+leave:  ld hl,fixed                 ; one plain colour at once: the cut is short
+        jp FW_BLANK
 
 offset: db 0
+; 256 bytes from video $70000 + start, to line y of picture 1 ($30000 + y x 256)
+row:    db 2, 0,0,7, 2, 0,0,3, 0,1,0, 0
 fixed:  db 0,0,0, 20,16,40, 60,20,30, 120,60,40, 20,60,90, 40,120,60, 180,150,40, 200,200,200
         db 90,90,100, 255,120,60, 255,60,60, 60,200,255, 120,255,160, 255,220,90, 180,200,255, 255,244,214
         IF VARIANT == 1

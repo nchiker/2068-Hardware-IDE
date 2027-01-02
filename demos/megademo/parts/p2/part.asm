@@ -11,14 +11,17 @@ ROWLO   equ TAB+$400
 ROWHI   equ TAB+$500
 BACK    equ TAB+$600
 OFFS    equ $E000                   ; slot 7: 192 words, the ribbon row of each line (the next frame's)
-BANK_OFFS equ 220                   ; a spare bank for it
-
         org $2000
         jp init
         jp frame
         jp leave
 
-init:   ld a,2
+init:   ld a,192                    ; a part's variables are not reset between runs
+        ld (todo),a
+        xor a
+        ld (turn),a
+        ld (spin),a
+        ld a,2
         call FW_MODE
         ld hl,black
         ld e,0
@@ -27,7 +30,7 @@ init:   ld a,2
         SLOT 2,BANK_RIBBON
         SLOT 3,BANK_RIBBON+1
         SLOT 6,BANK_TAB
-        SLOT 7,BANK_OFFS
+        SLOT 7,BANK_SCRATCH
         ld hl,dpic
         call FW_DMA
         ld hl,OFFS                  ; every line on row 0 until the first frame has computed them

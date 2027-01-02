@@ -2,15 +2,18 @@
 // The HDL bench for SECOND SUNRISE: the board's machine (fpga/sim/board/board_machine_top.v: the CPU, the SDRAM port,
 // the SCLD 2) in Verilator, started where the loader has finished: the loader at $8000, the show's banks already in
 // added memory (everything else there, and video memory, is noise), PC at $8006 with the part's number in A.
-//   node demos/megademo/bench.mjs [--show proofs] [--part N] [--frames F]
+//   node demos/megademo/bench.mjs [--show proofs|NAME] [--part N[,M]] [--frames F]
+// Only the parts asked for are built. It fails (exit 1) on a late line, on a part's declared figures (parts.mjs), and
+// on a picture that should match the lab's and does not, or has no lab picture to match (run verify.mjs first).
 // It is a copy of the machine bench, patched here and built under its own name (out/fpga/board/megademo); nothing of
 // fpga/ is changed. The trace the bench normally follows is not used: the files it reads are written here.
 "use strict";
-import { readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, renameSync } from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import { build, HERE } from './build.mjs';
 import { BANK_SIZE } from './layout.mjs';
 import { writeRgb } from './lib/png.mjs';
+import { figures, refName } from './checks.mjs';
 import { ROOT, buildBench, toolsOk } from '../../fpga/sim/t80/lib.mjs';
 import { jt49Files } from '../../fpga/sim/jt49.mjs';
 import { boardMachineSource } from '../../fpga/sim/board/machine_build.mjs';
@@ -95,8 +98,10 @@ export async function buildMdBench(log = () => {}) {
   const { verilog } = await buildBench();
   const dir = BOARD_OUT + 'megademo/';
   mkdirSync(dir, { recursive: true });
-  const cpp = dir + 'md_bench.cpp';
-  writeFileSync(cpp, patched());
+  const cpp = dir + 'md_bench.cpp', source = patched();
+  let old = null;
+  try { old = readFileSync(cpp, 'utf8'); } catch { /* the first time */ }
+  if (old !== source) { writeFileSync(cpp + '.' + process.pid, source); renameSync(cpp + '.' + process.pid, cpp); }      // another builder's bench may be reading it
   const rtl = (d) => readdirSync(ROOT + d).filter((f) => f.endsWith('.v')).sort().map((f) => d + f);
   const board = ['ts_rom24k', 'ts_bootrom', 'ts_board_mem', 'ts_gw', 'ts_dma', 'ts_dma_mv', 'ts_doors', 'ts_gateway', 'ts_ay2', 'ts_visit', 'ts_store', 'ts_uart_rx', 'ts_net', 'ts_mouseport', 'ts_sdram_port', 'ts_sdram'].map((n) => 'fpga/rtl/board/' + n + '.v');
   const jt = jt49Files();
@@ -159,22 +164,35 @@ export function same(a, b) {
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
   const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf(n); return i < 0 ? d : args[i + 1]; };
   const showName = opt('--show', 'sunrise'), parts = String(opt('--part', 1)).split(',').map(Number), frames = +opt('--frames', 60);
-  const made = build(showName, { log: console.log });
+  const builds = parts.map((part) => build(showName, { part, log: console.log }));       // each part built alone
   const exe = await buildMdBench(console.log);
   mkdirSync(HERE + 'shots', { recursive: true });
-  await Promise.all(parts.map(async (part) => {                      // one run a part, side by side
-    const r = await run(exe, made, { part, frames, every: +opt('--every', 25), first: +opt('--first', 1) });
-    const name = showName + '-' + made.parts[part - 1].name, lines = [];
-    for (const pic of r.pictures) {
-      savePicture(pic.board, HERE + 'shots/bench-' + name + '-f' + pic.frame + '.png');
+  let failed = 0;
+  await Promise.all(builds.map(async (made) => {                     // one run a part, side by side
+    const r = await run(exe, made, { part: 1, frames, every: +opt('--every', 25), first: +opt('--first', 1) });
+    const name = refName(made, 0), c = made.parts[0].spec.checks, fails = [], lines = [];
+    const begin = r.word(0x1C04), now = r.word(0x1C00);
+    if (begin !== made.starts[0].frame) fails.push('ran past the part\'s end: fewer --frames');
+    const f = figures(c, r.result, now - begin, { budgets: true });
+    fails.push(...f.fails);
+    for (const [what, v] of [['engine late lines', r.late], ['mover late', r.mvLate], ['mover bad', r.mvBad], ['sprite lines unfinished', r.unfinished]]) if (v !== 0) fails.push(what + ' ' + v);
+    for (const pic of r.pictures) savePicture(pic.board, HERE + 'shots/bench-' + name + '-f' + pic.frame + '.png');
+    if (!r.pictures.length) fails.push('no picture was taken: --frames, --every, --first');
+    if (c.same === false) lines.push('  not compared with the lab: the part moves (same: false)');
+    else {
       let lab = null;
-      try { lab = readFileSync(HERE + 'shots/' + name + '.rgb'); } catch { /* verify.mjs has not run */ }
-      if (lab) {
-        const a = same(lab, pic.board), b = same(lab, pic.lab);
-        lines.push('  frame ' + pic.frame + ' against the lab: as the board shows it ' + a.picture.toFixed(2) + '% of the picture; palette taken at the SCLD 2 ' + b.picture.toFixed(2) + '%');
+      try { lab = readFileSync(HERE + 'shots/' + name + '.rgb'); } catch { fails.push('no lab picture shots/' + name + '.rgb to compare with: run verify.mjs for this build first'); }
+      for (const pic of lab ? r.pictures : []) {
+        const board = same(lab, pic.board).picture;
+        lines.push('  frame ' + pic.frame + ' against the lab: ' + board.toFixed(2) + '% of the picture');
+        if (!(board >= c.same)) fails.push('frame ' + pic.frame + ' is ' + board.toFixed(2) + '% the lab\'s picture, ' + c.same + '% wanted');
       }
     }
-    console.log(name + ': ' + frames + ' frames in ' + r.secs.toFixed(0) + ' s; late lines ' + r.late + ', mover late ' + r.mvLate + ' bad ' + r.mvBad + ', sprite lines unfinished ' + r.unfinished + '; F_NOW ' + r.word(0x1C00)
-      + '\n  RESULT ' + Array.from({ length: 12 }, (_, i) => r.result(2 * i)).join(' ') + '\n' + lines.join('\n'));
+    console.log(name + ': ' + frames + ' frames in ' + r.secs.toFixed(0) + ' s; ' + f.text + '; engine late ' + r.late + ', mover late ' + r.mvLate + ' bad ' + r.mvBad + ', sprite lines unfinished ' + r.unfinished
+      + '\n' + lines.join('\n'));
+    for (const fail of fails) console.log('FAIL: ' + name + ': ' + fail);
+    failed += fails.length;
   }));
+  console.log(failed ? failed + ' checks failed' : 'all checks passed');
+  process.exitCode = failed ? 1 : 0;
 }
