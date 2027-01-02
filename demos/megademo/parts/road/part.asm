@@ -2,7 +2,7 @@
 ; sprites with 64 new shapes a frame, and its shadow. Mode 2, 60 pictures a second. Data: art.mjs.
         DEVICE NOSLOT64K
         include "frame.inc"
-        include "data.inc"          ; BANK_WHEEL (32), BANK_ROADPIC, BANK_SKYPIC, BANK_TAB (3), BANK_PATH (3), BANK_SHADOW
+        include "data.inc"          ; BANK_WHEEL (24), BANK_ROADPIC, BANK_SKYPIC, BANK_TAB (3), BANK_PATH (3), BANK_SHADOW
 
 LEN     equ 12*96
 PATH    equ $8000                   ; slot 4: 512 records of 16 bytes a bank

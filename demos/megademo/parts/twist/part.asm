@@ -6,7 +6,7 @@
         include "frame.inc"
         include "data.inc"          ; BANK_ROWS (12), BANK_TAB (2), BANK_SMP, BANK_PATH, BANK_SHAPE
 
-LEN     equ 12*96
+LEN     equ 13*96                   ; the section's 12 bars, then MEGAMIX's bar
 PATH    equ $6000                   ; slot 3: 256 records of 32 bytes a bank
 VOLP    equ $C0                     ; table pages, slots 6 and 7
 BACKP   equ $C3
@@ -45,6 +45,11 @@ init:   ld a,2
         ld (clearn),a
         ld a,176
         ld (limit+1),a
+        xor a                       ; clearstep leaves the fill at half a line: whole lines again (a second run)
+        ld (dfill+5),a
+        ld (dfill+8),a
+        inc a
+        ld (dfill+9),a
         ld hl,COLB*256
         ld de,COLB*256+1
         ld bc,511

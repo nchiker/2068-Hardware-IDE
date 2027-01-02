@@ -35,6 +35,8 @@
 ;    FW_RING             A, BC, DE, HL, IX
 ;    FW_CAPTION          A, BC, DE, HL; text must not be in slots 6-7 (they are mapped over for the call); leaves
 ;                        $48 at F_VBASE; slots 6 and 7 back as they were
+;    (a part listed again, F_VARIANT not 0, gets its FW_PALETTE colours turned round: red, green, blue become blue,
+;    red, green.)
 ;    FW_FADE, FW_PALETTE, FW_CLEAR, FW_CLEARHID, FW_BLANK, FW_MODE    A, BC, DE, HL
 ;    FW_SPRITESOFF       A, BC, D
 ;    FW_WAITFR           A
@@ -46,6 +48,7 @@
 ;  - The border takes palette entries 0-7 (port $FE picks one); pictures and sprites use the same palette. Each
 ;    scene keeps one of 0-7 for its border.
 ;
+; FW_CAPTION does nothing for a part listed again (F_VARIANT not 0).
 ; Words on screen: at most 32 letters in modes 1-2, 64 in modes 3-6 (the build refuses more; the call cuts them).
 
 SEL     equ $27
@@ -73,12 +76,13 @@ FW_CLEARHID equ $0030           ; A = colour byte: fill the drawn (hidden) pictu
 ; ---- the framework's variables and buffers (slot 0, above its code)
 F_NOW      equ $1C00            ; (2) the music clock: frames since the show's start
 F_END      equ $1C02            ; (2) this part ends when F_NOW reaches it
-F_BEGIN    equ $1C04            ; (2) this part's first frame
+F_BEGIN    equ $1C04            ; (2) this part's first frame, less its skip (the build): F_NOW - F_BEGIN starts there
 F_EVENT    equ $1C06            ; bit 0: next part, bit 1: leave the demo
 F_MODE     equ $1C07
 F_DRAWN    equ $1C08            ; the picture drawn on (0 or 1)
 F_VARIANT  equ $1C0A            ; which time this is, for a part listed more than once
 F_VBASE    equ $1C09            ; the video bank at $E0 ($48)
+F_PART     equ $1C0B            ; the part's place in the show (0 up)
 F_SLOTS    equ $1C10            ; (8) what each slot shows
 RESULT     equ $1D00            ; (256) figures of the proofs, read by verify.mjs and bench.mjs
 PALBUF     equ $1800            ; (768) the fade's copy of the palette (free while no fade runs)

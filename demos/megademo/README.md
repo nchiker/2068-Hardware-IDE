@@ -1,9 +1,10 @@
 # 2068 Leap
 
-The showcase demo for the FPGA board. The plan: `docs/MEGADEMO_PLAN.md`. Step A is here: the framework, the loader, two
-dummy parts, and the proofs written before the parts were sent back for redesign (P1 to P3, P5, and the loader's timing). Not on the board yet, not tried on a Pi 400.
+The showcase demo for the FPGA board. The plan: `docs/MEGADEMO_PLAN.md`. The whole show is joined: eleven scenes,
+MEGAMIX (eight of them again, a bar each) and FINALE, about 3 min 44 s, then it loops. Lab and HDL bench only: not on the
+board yet, not tried on a Pi 400.
 
-CLASSIC + `*` COMMANDS, `LEAP.TAP` and `LEAP1.DAT` in `FILES`, then `LOAD "c:leap"`. Any key: the next part.
+CLASSIC + `*` COMMANDS, `LEAP.TAP` and `LEAP1.DAT` to `LEAP4.DAT` in `FILES`, then `LOAD "c:leap"`. Any key: the next part.
 Q or Esc: back to BASIC.
 
 **The board needs `SPEED.TXT` holding `8` in `ROMS/CLASSICX`** (without it a set stays at 1x, and the loader says so and
@@ -25,6 +26,8 @@ The mock-up film of all 13 scenes (plan step B0; drawn by this PC within the boa
 
 `film/screen.mjs` is what it may draw, `film/music.mjs` the rough score and its beats, `film/scenes/` one script a scene.
 
+A video of the show from the lab: `node demos/megademo/video.mjs` (needs ffmpeg).
+
 The `.TAP` files are kept here; the `.DAT` files are made into `gen/<build>/`.
 
 | File | What |
@@ -36,4 +39,9 @@ The `.TAP` files are kept here; the `.DAT` files are made into `gen/<build>/`.
 | `lib/` | the movement figure, letters, music stream, PNG, colour and noise helpers of art scripts, AY sample volume tables |
 
 A part is 8K at `$2000`: `jp init`, `jp frame`, `jp leave`. It calls `FW_TICK` (or `FW_SLICE`) at least once a frame.
-A part may be listed more than once (`layout.mjs`): it reads `F_VARIANT`.
+A part may be listed more than once (`layout.mjs`): it reads `F_VARIANT`, its clock starts `skip` frames in (`F_BEGIN`
+is that much earlier), and `FW_PALETTE` turns its colours round. MEGAMIX is made this way; TWIST has one bar more of
+records for it, on that bar's own samples.
+
+The build keeps each different block of data once and fills the banks the music and tables leave free. The show uses
+all four files (207 of 208 banks, 181 of them scene data).

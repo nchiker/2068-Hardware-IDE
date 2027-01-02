@@ -27,8 +27,13 @@ N       equ 160
 ; ---------------------------------------------------------------- init
 init:   ld a,6
         call FW_MODE
+        ; A quick way in: the first wire goes straight into picture 0, which FW_MODE has just emptied. It is the shown
+        ; one, but every palette entry is the last part's one colour until the palette is set below.
         xor a
-        call FW_CLEARHID
+        ld (F_DRAWN),a
+        ld (F_VBASE),a
+        REG $47,0
+        REG $48,0
         SLOT 5,BANK_SCRATCH
         SLOT 6,BANK_WIRE
         ld hl,vars
@@ -65,16 +70,23 @@ init:   ld a,6
         ld (flipfr),a
         ld (seenfr),a
         call picture
-        ld hl,text
-        ld a,3
-        ld de,$000F
-        call FW_CAPTION
-        call FW_FLIP
         ld hl,PAL0
         ld e,0
         ld bc,16
         call FW_PALETTE
         call trailout
+        ld a,1                      ; draw on picture 1 from now: emptied while the first wire is seen
+        ld (F_DRAWN),a
+        REG $47,1
+        ld a,24
+        ld (F_VBASE),a
+        REG $48,24
+        xor a
+        call FW_CLEARHID
+        ld hl,text
+        ld a,3
+        ld de,$000F
+        call FW_CAPTION
         SELREG $65
         in a,(DAT)
         ld (flipfr),a

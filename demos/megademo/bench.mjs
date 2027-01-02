@@ -171,7 +171,7 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()
   await Promise.all(builds.map(async (made) => {                     // one run a part, side by side
     const r = await run(exe, made, { part: 1, frames, every: +opt('--every', 25), first: +opt('--first', 1) });
     const name = refName(made, 0), c = made.parts[0].spec.checks, fails = [], lines = [];
-    const begin = r.word(0x1C04), now = r.word(0x1C00);
+    const begin = (r.word(0x1C04) + made.parts[0].skip) & 0xFFFF, now = r.word(0x1C00);
     if (begin !== made.starts[0].frame) fails.push('ran past the part\'s end: fewer --frames');
     const f = figures(c, r.result, now - begin, { budgets: true });
     fails.push(...f.fails);

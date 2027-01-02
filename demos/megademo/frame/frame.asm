@@ -70,8 +70,20 @@ start:  di
         call partentry              ; IX -> db code bank, variant : dw first frame
         ld a,(ix+1)
         ld (F_VARIANT),a
+        ld a,(curpart)
+        ld (F_PART),a
+        ld l,a
+        ld h,0
+        add hl,hl
+        ld de,skiptab
+        add hl,de
+        ld e,(hl)
+        inc hl
+        ld d,(hl)
         ld l,(ix+2)
         ld h,(ix+3)
+        or a
+        sbc hl,de                   ; a part that starts part-way through counts from before its time
         ld (F_BEGIN),hl
         ld l,(ix+6)                 ; the next entry's first frame is this one's end
         ld h,(ix+7)
@@ -115,7 +127,7 @@ start:  di
         ld a,b
         jr nz,.jump                 ; a key: the music goes to the next part's start
         or a
-        jr nz,.part                 ; in step already
+        jp nz,.part                 ; in step already
         ld hl,RESULT+$FF            ; rounds of the show
         inc (hl)
         xor a
@@ -552,6 +564,9 @@ spritesoff:
 palette:
         REG $42,e
         SELREG $43
+        ld a,(F_VARIANT)
+        or a
+        jr nz,.turn
 .p:     ld e,3
 .c:     ld a,(hl)
         out (DAT),a
@@ -562,6 +577,24 @@ palette:
         ld a,b
         or c
         jr nz,.p
+        ret
+.turn:  ld a,(hl)                   ; listed again: new colours, (blue, red, green)
+        inc hl
+        ld d,(hl)
+        inc hl
+        ld e,(hl)
+        inc hl
+        push af
+        ld a,e
+        out (DAT),a
+        pop af
+        out (DAT),a
+        ld a,d
+        out (DAT),a
+        dec bc
+        ld a,b
+        or c
+        jr nz,.turn
         ret
 
 fade:   REG $42,0

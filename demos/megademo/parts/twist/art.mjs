@@ -1,7 +1,7 @@
 // TWIST's data, after film/scenes/twist.mjs: the column's rows (6 widths x 4 colour sets x 32 turns of a quarter), the
-// tables, B1's sampled drums with each different bar once, and one 32-byte record a frame.
+// tables, B1's sampled drums with each different frame once, and one 32-byte record a frame.
 "use strict";
-import { cues, smooth, rgbOf } from '../road/cues.mjs';
+import { cues, mixCues, smooth, rgbOf } from '../road/cues.mjs';
 import { twistBars, BAR_BYTES, LINES_A_FRAME } from '../../music/samples.mjs';
 import { volumeTables } from '../../lib/ay.mjs';
 import { ball } from '../../film/screen.mjs';
@@ -35,9 +35,17 @@ export function rows() {                                 // [width][set * 32 + t
 export const shapes = () => { const out = new Uint8Array(768); [ball(3.5, 1, 4), ball(5, 5, 4), ball(6.5, 5, 4)].forEach((s, i) => out.set(s, i * 256)); return out; };
 
 const bars = twistBars();
-export function samples() {                              // the different bars one after another, and a bank to spare
-  const out = new Uint8Array(bars.bytes.length + 8192).fill(128);
-  out.set(bars.bytes);
+// The part maps the samples anew every frame, from that frame's record: so each different 262-byte frame is kept once.
+const AT = new Map(), kept = [], MIXBAR = 96;
+function chunk(bar, frame) {                             // where the samples of a frame of bar `bar` of bars.bytes are
+  const a = bar * BAR_BYTES + frame * LINES_A_FRAME, c = bars.bytes.subarray(a, a + LINES_A_FRAME), key = Buffer.from(c).toString('latin1');
+  if (!AT.has(key)) { AT.set(key, kept.length * LINES_A_FRAME); kept.push(c); }
+  return AT.get(key);
+}
+const OFFSETS = [...Array.from({ length: FRAMES }, (_, f) => chunk(bars.order[Math.floor(f / 96)], f % 96)), ...Array.from({ length: MIXBAR }, (_, f) => chunk(bars.mix, f))];
+export function samples() {                              // the different frames one after another, and a bank to spare
+  const out = new Uint8Array(kept.length * LINES_A_FRAME + 8192).fill(128);
+  kept.forEach((k, i) => out.set(k, i * LINES_A_FRAME));
   return out;
 }
 // the second bank of tables starts where the first ends: slots 6 and 7, pages $C0-$FF
@@ -88,11 +96,14 @@ const xOf = (s, y) => (y % 4 < 2 || y >= 188 ? xAt(s, Math.min(188, y & ~3)) : (
 const xAt = (s, y) => 64 + Math.round(wave(u256(s.phase1) + y * 0.489) * 34 * s.sway1 / 8) + Math.round(wave(u256(s.phase2) + y * 2.445) * 30 * s.sway2 / 8);
 
 export function path(bank) {
-  const c = cues('TWIST'), out = new Uint8Array(FRAMES * 32), left = [];
-  const states = Array.from({ length: FRAMES }, (_, f) => state(c, f));
+  const c = cues('TWIST'), out = new Uint8Array((FRAMES + MIXBAR) * 32), left = [];
+  // after the section's records, one bar more for MEGAMIX: the rubber column, on that bar's own beats, samples and colour
+  const m = mixCues('TWIST');
+  const states = [...Array.from({ length: FRAMES }, (_, f) => state(c, f)),
+    ...Array.from({ length: MIXBAR }, (_, i) => state({ kick: (f) => m.kick(f - 8 * 96), snares: (f) => m.snares(f - 8 * 96) + 2 }, 8 * 96 + i))];
   states.forEach((s, f) => {
     const w = (v) => [v & 255, (v >> 8) & 255];
-    const smp = bars.order[Math.floor(f / 96)] * BAR_BYTES + (f % 96) * LINES_A_FRAME;
+    const smp = OFFSETS[f];
     const colour = mix(0x180804, s.flip ? 0x20A090 : 0xC06018, s.kick);
     const radius = 76 + Math.sin(s.t * 1.3) * 14;
     out.set([
@@ -105,7 +116,7 @@ export function path(bank) {
   });
   // a row is drawn over the picture of two frames before: it has to cover what that one left
   let bare = 0, worst = 0;
-  for (let f = 2; f < FRAMES; f++) for (let y = 0; y < 192; y += 2) {
+  for (let f = 2; f < states.length; f++) if (f !== FRAMES && f !== FRAMES + 1) for (let y = 0; y < 192; y += 2) {
     const a = states[f - 2], half = Math.min(64, RADII[a.level]), was = xOf(a, y) + 64, now = xOf(states[f], y);
     const over = Math.max(now - (was - half), (was + half) - (now + 128));
     if (over > 0) { bare++; worst = Math.max(worst, over); if (process.env.LEAP_WHERE) console.log(f, y, over, a.level, states[f].level, was, now); }

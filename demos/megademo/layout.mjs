@@ -32,9 +32,15 @@ export const NAME = '2068 Leap';           // the loader's title and the film's 
 export const CREDIT = 'Made for the TS2068 FPGA';
 
 // The builds: tape name, data files' prefix, parts in order. An entry is a part's name, or { part, variant, bars }:
-// a part may be listed more than once, and reads which time it is at F_VARIANT.
+// a part may be listed more than once, and reads which time it is at F_VARIANT; skip: its own clock starts there.
 export const SHOWS = {
-  leap: { tap: 'LEAP', prefix: 'LEAP', parts: ['dummy1', 'dummy2', { part: 'dummy1', variant: 1, bars: 1 }], showtime: false },
+  leap: { tap: 'LEAP', prefix: 'LEAP', showtime: false, parts: [
+    'burst', 'solids', 'road', 'glass', 'tunnel', 'dots', 'twist', 'rotor', 'pour', 'thread', 'waves',
+    // MEGAMIX: a bar each, each scene again from its wildest moment (skip: the frame of the scene it starts at), in
+    // the order the score plays them (music/score.mjs, MIX)
+    ...Object.entries({ solids: 9 * 96, tunnel: 8 * 96, twist: 12 * 96, dots: 10 * 96, glass: 5 * 96, road: 9 * 96, rotor: 8 * 96, thread: 5 * 96 })
+      .map(([part, skip]) => ({ part, variant: 1, bars: 1, skip })),
+    'finale'] },
   proofs: { tap: 'PROOFS', prefix: 'PRF', parts: ['p1', 'p1b', 'p2', 'p3', 'p5'], showtime: true },
   loadtime: { tap: 'LOADTIME', prefix: 'LDT', parts: ['dummy1'], showtime: true, fill: 4 * 52 },      // P4: four full files
 };

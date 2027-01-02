@@ -3,6 +3,11 @@
 ; HL = text ended by 0, A = pictures (1 the shown one, 2 the other, 3 both), E = ink, D = paper.
 ; Uses slots 6 and 7 for the moment; both and $48 are put back.
 caption:
+        ld b,a
+        ld a,(F_VARIANT)            ; a part listed again (MEGAMIX) says nothing
+        or a
+        ret nz
+        ld a,b
         ld (cap_which),a
         ld (cap_text),hl
         ld a,e

@@ -78,22 +78,47 @@ export function build(showName = 'leap', { part = 0, log = () => {} } = {}) {
   writeFileSync(gen + 'layout.inc', equ(equs));
   const tables = sharedTables(put);
 
+  // ---- the music and the cues
+  const listed = entries.map(({ part: name, variant = 0, bars = partSpec(name).bars, skip = 0 }) => ({ name, variant, bars, skip, spec: partSpec(name) }));
+  const scores = listed.map((p) => music.part(p.bars, { name: p.name, variant: p.variant }));
+  listed.forEach((p, i) => scores[i].forEach((regs, frame) => {
+    if (regs.length > MUSIC_MOST) throw new Error('the score writes ' + regs.length + ' registers in frame ' + frame + ' of ' + p.name + ', at most ' + MUSIC_MOST);
+    if (p.spec.samples && regs.some(([r]) => r >= 0x87 && r <= 0x8A)) throw new Error('the score writes the second AY\'s volumes or mixer in frame ' + frame + ' of ' + p.name + ', which plays samples there');
+  }));
+  const tune = pack(scores);
+  sized(tune.bytes, 16 * BANK_SIZE, 'the music');
+  for (let at = 0; at < tune.bytes.length; at += BANK_SIZE) put(BANKS.music + at / BANK_SIZE, tune.bytes.subarray(at, at + BANK_SIZE));
+
   // ---- the parts: their data into banks, their code at $2000
-  let dataBank = BANKS.data;
+  const scratch = Math.max(0, ...listed.map((p) => p.spec.scratch ?? 0));
+  // free runs of banks: what the music leaves, the tables' banks if there are none, and the data's own
+  const used = new Set(banks.keys()), free = (n) => !used.has(n) && n <= BANKS.last - scratch && (n >= BANKS.data || (n >= BANKS.music && n < BANKS.savedPalette - 1) || BANKS.tables.includes(n));
+  const take = (count, what) => {
+    for (let n = BANKS.music; n + count - 1 <= BANKS.last; n++)
+      if (Array.from({ length: count }, (_, i) => n + i).every(free)) { for (let i = 0; i < count; i++) used.add(n + i); return n; }
+    throw new Error('no room for ' + what + ', ' + count + ' banks; ' + [...Array(BANKS.last + 1).keys()].filter(free).length + ' are free');
+  };
   const made = new Map();                                    // a part listed twice is made once
-  let scratch = 0;
-  for (const { part: name } of entries) {
+  const blocks = [], same = new Map();
+  for (const { name, spec } of listed) {
     if (made.has(name)) continue;
-    const spec = partSpec(name), dir = gen + name + '/', bank = BANKS.code[made.size];
+    const dir = gen + name + '/', bank = BANKS.code[made.size];
     if (bank === undefined) throw new Error('more parts than code banks, ' + BANKS.code.length);
     mkdirSync(dir, { recursive: true });
     const inc = { ...equs, ...tables };
-    if (spec.scratch) { inc.BANK_SCRATCH = BANKS.last + 1 - spec.scratch; scratch = Math.max(scratch, spec.scratch); }
+    if (spec.scratch) inc.BANK_SCRATCH = BANKS.last + 1 - spec.scratch;
     const given = {};
     for (const [label, block] of Object.entries(spec.data?.() ?? {})) {
       const bytes = typeof block === 'function' ? block(given) : block;       // one that needs an earlier block's bank
-      inc['BANK_' + label] = given[label] = dataBank;
-      for (let at = 0; at < bytes.length; at += BANK_SIZE) put(dataBank++, bytes.subarray(at, at + BANK_SIZE));
+      const count = Math.ceil(bytes.length / BANK_SIZE), key = Buffer.from(bytes).toString('latin1');
+      let first = same.get(key);                                              // the same bytes as another part's block: once
+      if (first === undefined) {
+        first = take(count, name + ' ' + label);
+        for (let i = 0; i < count; i++) put(first + i, bytes.subarray(i * BANK_SIZE, (i + 1) * BANK_SIZE));
+        same.set(key, first);
+        blocks.push({ name, label, count });
+      }
+      inc['BANK_' + label] = given[label] = first;
     }
     writeFileSync(dir + 'data.inc', equ(inc));
     writeFileSync(dir + 'layout.inc', equ(equs));
@@ -103,23 +128,15 @@ export function build(showName = 'leap', { part = 0, log = () => {} } = {}) {
     put(bank, sized(code.bytes, BANK_SIZE, name));
     made.set(name, { code: bank, sym: code.sym, spec });
   }
-  if (dataBank > BANKS.last + 1 - scratch) throw new Error('the data reaches bank ' + (dataBank - 1) + ', into the ' + scratch + ' scratch banks or past the last');
-  const parts = entries.map(({ part: name, variant = 0, bars = made.get(name).spec.bars }, i) => ({ name, variant, bars, index: part || i + 1, ...made.get(name) }));
+  const parts = listed.map((p, i) => ({ ...p, index: part || i + 1, ...made.get(p.name) }));
 
-  // ---- the music and the cues, the font
-  const scores = parts.map((p) => music.part(p.bars, { name: p.name, variant: p.variant }));
-  parts.forEach((p, i) => scores[i].forEach((regs, frame) => {
-    if (regs.length > MUSIC_MOST) throw new Error('the score writes ' + regs.length + ' registers in frame ' + frame + ' of ' + p.name + ', at most ' + MUSIC_MOST);
-    if (p.spec.samples && regs.some(([r]) => r >= 0x87 && r <= 0x8A)) throw new Error('the score writes the second AY\'s volumes or mixer in frame ' + frame + ' of ' + p.name + ', which plays samples there');
-  }));
-  const tune = pack(scores);
-  sized(tune.bytes, 16 * BANK_SIZE, 'the music');
-  for (let at = 0; at < tune.bytes.length; at += BANK_SIZE) put(BANKS.music + at / BANK_SIZE, tune.bytes.subarray(at, at + BANK_SIZE));
+  // ---- the font
   put(BANKS.font, fontBank());
   const showInc = 'NPARTS equ ' + parts.length + '\nparttab:\n'
     + parts.map((p, i) => '        db ' + p.code + ',' + p.variant + '\n        dw ' + tune.starts[i].frame + '\n').join('')
     + '        db 0,0\n        dw ' + tune.end + '\nseektab:\n'
-    + tune.starts.map((s) => '        db ' + (BANKS.music + s.bank) + ',0\n        dw ' + s.at + '\n').join('');
+    + tune.starts.map((s) => '        db ' + (BANKS.music + s.bank) + ',0\n        dw ' + s.at + '\n').join('')
+    + 'skiptab:\n' + parts.map((p) => '        dw ' + p.skip + '\n').join('');
   writeFileSync(gen + 'show.inc', showInc);
   const frame = assemble('frame/frame.asm', gen, 'frame');
   put(BANKS.frame, sized(frame.bytes, 0x1800, 'the framework'));
@@ -153,7 +170,9 @@ export function build(showName = 'leap', { part = 0, log = () => {} } = {}) {
   writeFileSync(gen + tapName, tap);
   if (!part && !show.alone) writeFileSync(HERE + tapName, tap);
   log(tapName + ' ' + tap.length + ' bytes; ' + dats.map((d) => d.name + ' ' + Math.round(d.bytes.length / 1024) + 'K').join(', ') + '; framework ' + frame.bytes.length + ' bytes');
-  return { show, showName, gen, banks, parts, loader, frame, dats, tapName, tap, kb, end: tune.end, starts: tune.starts };
+  const dataBanks = blocks.reduce((a, x) => a + x.count, 0);
+  log(banks.size + ' banks in the files, ' + dataBanks + ' of scene data: ' + [...made.keys()].map((n) => n + ' ' + blocks.filter((x) => x.name === n).reduce((a, x) => a + x.count, 0)).join(', ') + '; music ' + Math.ceil(tune.bytes.length / BANK_SIZE));
+  return { show, showName, gen, banks, parts, blocks, loader, frame, dats, tapName, tap, kb, end: tune.end, starts: tune.starts };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

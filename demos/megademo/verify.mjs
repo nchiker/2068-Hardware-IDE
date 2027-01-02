@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The lab check, by the keys the owner types: CLASSIC + * COMMANDS, the files on c:, J "c:leap" ENTER.
-//   node demos/megademo/verify.mjs                    the show: parts change on the bar, a key skips, Q and Esc leave
+//   node demos/megademo/verify.mjs                    the show: every part started by a key, a whole round, Q and Esc
 //   node demos/megademo/verify.mjs --part N           only the show's part N
 //   node demos/megademo/verify.mjs --show NAME        one part by itself
 //   node demos/megademo/verify.mjs --show proofs [--part N]
@@ -79,8 +79,8 @@ function movements() {
     const now = m.now();
     if (now < last || now >= made.end) break;                                 // round again: done
     last = now;
-    const at = made.starts.findIndex((s) => s.frame === m.word(VARS.F_BEGIN));
-    if (at < i) continue;
+    const at = m.frameworkByte(VARS.F_PART);
+    if (at < i || at >= made.parts.length) continue;
     i = at;
     const rgb = labRgb(m.m), p = seen[i], before = made.starts[i].frame > now || now >= starts[i + 1], bare = plain(rgb);
     for (let j = 1; j < made.parts.length; j++) if (upAt[j] === undefined && now >= starts[j]) upAt[j] = n;
@@ -97,7 +97,7 @@ function movements() {
   }
   made.parts.forEach((part, i) => {
     const c = part.spec.checks, p = seen[i], figure = p.measure.result(), who = label + ' part ' + part.index + ' ' + part.name;
-    console.log(who + ' (variant ' + part.variant + '): ' + movement(figure) + (i ? '; cut to first picture ' + (p.cut === -1 ? 'unknown, never plain' : p.cut + ' frames') : ''));
+    console.log(who + ': ' + movement(figure) + (i ? '; cut to first picture ' + (p.cut === -1 ? 'unknown, never plain' : p.cut + ' frames') : ''));
     check(p.frames > 0 && p.shown > 30, who + ': never ran');
     if (c.movement !== false) check(figure.mean >= 5 && figure.longest <= 0.25, who + ': too still, ' + movement(figure) + ' (5% or more, never still over 0.25 s)');
     if (i && made.parts[i - 1].spec.checks.cut !== false) check(p.cut !== null && p.cut >= 0 && p.cut <= 6, who + ': the cut into it ' + (p.cut === -1 || p.cut === null ? 'never showed a plain screen' : 'took ' + p.cut + ' frames, at most 6'));
@@ -121,47 +121,35 @@ function onePart() {
 
 if (made.parts.length === 1) {
   onePart();
-} else if (showName === 'leap') {
-  until(t, starts[0] + 60); shot(t, label + '-part1');
-  until(t, starts[1] - 2); check(t.now() < starts[1], 'part 1 clock');
-  until(t, starts[1] + 60); shot(t, label + '-part2');
-  check(t.word(VARS.F_BEGIN) === starts[1], 'part 2 did not start on its bar: ' + t.word(VARS.F_BEGIN));
-  until(t, starts[2] + 60); shot(t, label + '-part3');
-  check(t.word(VARS.F_BEGIN) === starts[2] && t.frameworkByte(VARS.F_VARIANT) === 1 && made.parts[2].code === made.parts[0].code, 'the part listed twice: begin ' + t.word(VARS.F_BEGIN) + ' variant ' + t.frameworkByte(VARS.F_VARIANT));
-  until(t, starts[2] + 80);
-  // round the end to part 1
-  let n = 0; while (t.word(VARS.F_BEGIN) !== 0 && n++ < 600) t.run(1);
-  check(t.word(VARS.F_BEGIN) === 0 && t.now() < 100, 'the show did not go round: begin ' + t.word(VARS.F_BEGIN) + ' now ' + t.now());
-  // a key goes to the next part, and the music with it
-  t.run(30); t.hold(['SPACE']); t.run(4); t.release(); t.run(40);
-  check(t.word(VARS.F_BEGIN) === starts[1] && t.now() >= starts[1] && t.now() < starts[1] + 90, 'SPACE: begin ' + t.word(VARS.F_BEGIN) + ' now ' + t.now());
-  shot(t, label + '-skipped');
-  t.hold(['Q']); t.run(8); t.release(); t.run(120);
+} else {
+  // each part started by a key from the one before: its bar, its variant, its figures, a picture
+  report({ made, t, shot, until, starts, label, check });
+  // from the last, a key goes round to the first
+  t.run(2); t.hold(['SPACE']); t.run(4); t.release(); t.run(60);
+  check(t.frameworkByte(VARS.F_PART) === 0 && t.now() < 100, 'SPACE in the last part did not go to the first: part ' + t.frameworkByte(VARS.F_PART) + ' now ' + t.now());
+  t.hold(['Q']); t.run(8); t.release(); t.run(150);
   check(!t.inShow(), 'Q did not leave');
   checkBasic(t, before, check, 'Q');
   shot(t, label + '-after-q');
-  // again, and out by Esc (CAPS SHIFT first, as a hand does)
-  start(t);
-  until(t, 60);
-  t.hold(['CS']); t.run(3); t.hold(['SPACE']); t.run(8); t.release(); t.run(120);
-  check(!t.inShow(), 'Esc did not leave');
-  checkBasic(t, before, check, 'Esc');
-  // a missing and a damaged file say so and go back to BASIC
-  for (const [kind, without] of [['missing', [made.dats[0].name]], ['damaged', []]]) {
-    const b = boot(made, { without }), was = state(b);
-    if (kind === 'damaged') { const bad = Uint8Array.from(made.dats[0].bytes); bad[300] ^= 1; b.m.added.storage.host.put(made.dats[0].name, bad); }
-    b.type('{LOAD} "c:' + made.show.tap.toLowerCase() + '"');
-    b.run(400);
-    check(!b.inShow(), kind + ': the show started');
-    shot(b, label + '-' + kind);
-    b.chord(ENTER); b.run(200);
-    checkBasic(b, was, check, kind);
+  if (showName === 'leap') {
+    // again, and out by Esc (CAPS SHIFT first, as a hand does)
+    start(t);
+    until(t, 60);
+    t.hold(['CS']); t.run(3); t.hold(['SPACE']); t.run(8); t.release(); t.run(150);
+    check(!t.inShow(), 'Esc did not leave');
+    checkBasic(t, before, check, 'Esc');
+    // a missing and a damaged file say so and go back to BASIC
+    for (const [kind, without] of [['missing', [made.dats[0].name]], ['damaged', []]]) {
+      const b = boot(made, { without }), was = state(b);
+      if (kind === 'damaged') { const bad = Uint8Array.from(made.dats[0].bytes); bad[300] ^= 1; b.m.added.storage.host.put(made.dats[0].name, bad); }
+      b.type('{LOAD} "c:' + made.show.tap.toLowerCase() + '"');
+      b.run(400);
+      check(!b.inShow(), kind + ': the show started');
+      shot(b, label + '-' + kind);
+      b.chord(ENTER); b.run(200);
+      checkBasic(b, was, check, kind);
+    }
   }
-} else {
-  report({ made, t, shot, until, starts, label, check });
-  t.hold(['Q']); t.run(20); t.release(); t.run(150);
-  check(!t.inShow(), 'Q did not leave');
-  checkBasic(t, before, check, 'Q');
 }
 if (showName !== 'loadtime') movements();
 console.log(failed ? failed + ' checks failed' : 'all checks passed');
