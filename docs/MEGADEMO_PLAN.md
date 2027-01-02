@@ -1,248 +1,279 @@
 # SECOND SUNRISE: plan for the board's showcase demo
 
-Drafted 2027-01-01 (Opus, design only). Nothing is built. No hardware change is needed.
+Version 2, 2027-01-01 (Opus, design only). Version 1 was calm scenery. The owner asked for **movement and shapes**, so the
+show is new. The framework of step A stays, with three small changes (section 4). No hardware change is needed.
 
-Marks: **V** = measured or proven (where is said), **C** = worked out from V figures, **E** = estimate, **U** = unknown until tried.
-Everything here is **not tried on a Pi 400**.
+Marks: **V** = measured or proven, **C** = worked out from V figures, **E** = estimate, **U** = unknown until tried.
+Everything here is **not tried on a Pi 400**, and nothing of this demo has run on the board yet.
 
 ## 0. In short
 
-- **Name:** SECOND SUNRISE. A 1983 computer wakes up, and every minute shows it doing something a 1983 computer could not.
-- **Shape:** 7 parts, 176 bars of music, 4 min 41 s, then it loops. One journey: dawn, flight, wormhole, relic, signal, voices, daylight.
-- **Rule for every part:** it moves, it has its own colours, it fills the whole monitor, and a caption says in a few words what is special.
-- **Runs from:** the card, CLASSIC + * COMMANDS, `LOAD "c:sunrise"`. The same files run in the browser lab.
-- **Build:** 5 Sonnet builder runs and 4 Opus reviews. The risky effects are proved first.
+- **Shape:** 13 short scenes, 140 bars of fast music, 3 min 44 s, then it loops.
+- **Always moving:** solids, glass shapes, dots, glowing wire, a twister, a tunnel, a racing road, a spinning zoom, pouring bars, sprite swarms. Several at once.
+- **Cut to the music:** 150 beats a minute. Something new at least every 4 bars (6.4 s). Every scene changes on a beat.
+- **Beyond a Spectrum:** 8 of the 13 scenes run wholly at 60 pictures a second, the rest at 30. Shaded colours, 64 sprites, six voices and sampled drums.
+- **Film first:** before any scene is coded, the owner sees a short film of all of them and says what is dull.
 
-Earlier demos already used the following, so nothing here repeats them:
+## 1. What the reference shows
 
-- **AFTERGLOW:** warp stars, chrome logo, copper bars and sine scroller, bouncing ball, vector balls on a checker floor, icosahedron, palette plasma.
-- **LEAPSHOW:** neon sunset, tunnel of rings, wire icosahedron, parallax mountains, photos.
+I downloaded the video the page links (5 min 36 s, 720p) and looked at it: two pictures a second from start to end, and 12 a second at the cuts. I cannot hear it. What is said here about its music comes from its page.
 
-## 1. What the board really does
-
-Checked against the RTL of the release build: flash image `menureg-release.fs`, source `c947660`. `fpga/rtl` and `fpga/boards` have not changed since.
-
-"Bench" is the Verilator model of the whole machine at 8x with the SDRAM model. I ran two timing programs on it on 2027-01-01, with 0 late display lines. It is the real RTL, but it is **not** the board.
-
-Units: a frame is 262 lines and 60.1 Hz. A line is 1,792 ticks, and at 8x one tick is one CPU T-state.
-
-### Picture
-
-| Feature | On the board | Evidence | Lab and board |
-|---|---|---|---|
-| Modes | 1: 256x192, 16 colours. 2: 256x192, 256. 3: 512x192, 16. 4: 512x192, 256. 5: 512x384, 16. 6: 512x384, 256. Simple rows of dots | Owner passed modes 1-6 on the board | Same |
-| Two pictures | Draw on one, show the other; swap once a frame | `scld2_motion.v`; passed | Same |
-| Palette | 256 entries of 24-bit colour, and a change shows at once | `scld2_pal.v` | A mid-frame change lands about one line higher on the board |
-| Palette by line | 20, 24 and 28 new colours in every one of 192 lines: no line ran over | V, bench | Lab must be at 8x |
-| Border | Uses palette entries 0-7, so colour reaches all of the 640x480 monitor | RTL | Same |
-| Scroll | Whole picture, by one dot, wraps, once a frame (read at line 39) | RTL; passed | Same |
-| Scroll by line | **None.** No line interrupt either: the CPU polls the line number | RTL | Same |
-| Fixed strip | The bottom 16 lines do not scroll: free caption strip | RTL | Same |
-| Sprites | 64 of 16x16, 256 colours, mirror and flip, 16 on a line | Passed, modes 5 and 6 too | Same |
-| Sprite shapes | 256 held; 64 new ones take 37 lines by DMA | V, bench | Same |
-| Video memory | 512K, seen through any 8K slot | RTL | **Not cleared on the board** |
-
-### Engine and DMA
-
-| Job | Measured on the bench | Lab and board |
+| Time | What is on the screen | How it moves |
 |---|---|---|
-| DMA, added to video memory | 4 ticks a byte: 48K in 110 lines. CPU stops. 4,096 bytes a go | Same |
-| 176 separate DMA goes of 256 bytes | 152 lines | |
-| Engine copy, 256x176 | 51 lines, and the CPU keeps running | |
-| Copy 88 rows to double them | 33 lines | |
-| Keyed copy, 64x64 | 22 lines | Lab: 12 |
-| 128 spans, 100 dots each | 18 lines: about 1,860 spans a frame | Same |
-| **Hardware lines, mode 6** | **31.5 ticks a dot: at most 14,900 dots a frame** | **Lab: about 4 ticks a dot. The lab is 8 times too fast here** |
-| Clear a mode 6 picture | 111 lines | Same |
-| Text string, command 13 | **Not on the board**; the lab takes it. Do not use | Different |
+| 0:00 | A made-up disk loader; its bar bursts to fill the screen | Still, then a sudden burst |
+| 0:07 | Two columns of thin rainbow strands that pour and cross; MEGADEMO drops in letter by letter, then sways | Fast and constant |
+| 0:21 | The strands shrink to a stick, a dot, then an explosion ring; the bits rain down and build a name | Very fast: each step under a second |
+| 0:25 | The name burns away, left to right | Flickers |
+| 0:41 | A wall of fire fills the screen; a lettered tower rises through it | The busiest moment |
+| 0:45 | The tower twists both ways, its colours swapping | Constant, 35 s |
+| 1:20 | It swells to fill the screen; a chequered floor drops in; a ball of dots bounces and spins on it | Constant, 35 s |
+| 1:56 | The floor falls; a lamp circles the dot ball | Slow |
+| 2:18 | The ball becomes a turning globe, then we dive into it | Slow, then fast |
+| 2:36 | A fake crash, INSERT DISK 2 | A joke |
+| 2:43 | A wire sea swells under a small boat | Grows from calm to wild |
+| 3:12 | Lightning, dawn, a church; light from its windows crosses the floor | Slow |
+| 3:38 | The windows melt; rubber letters drop, squash and wobble | Bouncy |
+| 4:03 | A rainbow scroller with a mirrored floor | Steady, 90 s |
 
-### CPU, memory, sound and the rest
+**What makes it work**
 
-| Feature | On the board | Evidence |
+- One strong shape in the middle, on black, always turning.
+- Each scene grows out of the last one. The strands become the stick, the stick the explosion.
+- Big moments land on the beat.
+
+**What we can beat**
+
+- It holds some scenes for 35 to 90 s. Ours change every 6 s and last 13 to 26 s.
+- It shows one effect at a time. Ours layer two to four.
+- Its parts share 8 colours, and some run at 25 pictures a second or fewer.
+
+**A number for movement.** I measured how much of the picture changes from one 25th of a second to the next:
+
+| Demo | Average | Time standing still |
 |---|---|---|
-| CPU | 1x, 2x, 4x, 8x. Above 1x it may wait for memory; 6.9-7.2x on real programs | `fpga/figures/f10-speed.md` |
-| Table loops | Tunnel: 57.6 ticks a texel. Landscape: 100 ticks a sample. Writing video: 20 ticks a byte | V, bench |
-| Memory | 1,792K added, 224 banks of 8K, any bank in any slot (slots 0 and 1 too) | `ts_mapper.v`; **not cleared at power-up** |
-| Sound | Two AY chips, 6 voices, plus the beeper. Mixed to **mono**, 44.1 kHz, over HDMI | `ts_audio.v`; AFTERGLOW heard |
-| Sampled sound | No hardware for it. The CPU can write AY volumes once a line, 15,720 times a second | Timing V on the bench; **the sound is U** |
-| Speaker connector | Wired in the design, never connected or checked | U |
-| Keyboard, mouse | USB keyboard through the Pico; mouse too | Passed |
-| Card | Files in `FILES/` as `c:` | Passed. **Reading speed never measured** |
-| Monitor | 640x480, 60 Hz. Each line of the machine is two lines on the monitor | `ts_doubler.v` |
+| The reference | 6.9% | 9% |
+| AFTERGLOW (our video of it) | 14.1% | 1% |
+| **Target for this demo** | **15% or more, no scene under 5%** | **Never longer than a quarter second** |
 
-**What this means for the design**
+`verify.mjs` will print this for every scene. It cannot say whether a scene is good, but it catches a dull one.
 
-- The strong points are palette changes by line, DMA, lots of memory, and fresh sprite shapes every frame. The demo is built on these.
-- Hardware lines are slow on the board, so only one part uses them, inside the board's figure.
-- **Budgets use bench figures, never the lab's.** A part that is smooth in the lab proves nothing about lines.
+**Ours and theirs.** Twisters, pouring bars and dot balls are old demo standards, so we write our own versions. We do not copy its disk joke, name letters, colours, bars-to-dot-to-explosion cut, globe, boat or church. AFTERGLOW had stars, bars, one ball and one solid; each comes back here only in a bigger form.
 
-## 2. The show
+## 2. What the board can do
 
-Tempo: 24 frames a beat, 96 frames a bar (150 BPM, felt as a slow 75). All changes land on a bar.
+"Bench" is the Verilator model of the real hardware at 8x. It is not the board. A frame is 262 lines at 60.1 Hz; a line is 1,792 ticks. All benches had 0 late display lines.
 
-| # | Part | Bars | Length | Mode | Shows |
+**The lab draws hardware lines about 8 times faster than the board. So a scene passes its budget on the bench, never in the lab.**
+
+| Building block | Bench figure (V) | What it gives |
+|---|---|---|
+| Filled solids, 60 dots wide, edges worked out by the CPU | 256 rows in 43 lines | Solids at 60 a second |
+| The same, 168 wide | 256 rows in 51 lines | Big ones cost little more |
+| Clear 160x160, striped so that colour bars show behind | 20 lines | Bars behind a solid |
+| 3D dots: two turns, depth, perspective, plot | 512 in 119 lines; rub out 13 | 512 dots at 60 a second |
+| Spinning zoom, 128x88 | 265 lines, doubling 33 more | 30 a second |
+| Textured tunnel, 128x88 | 362 lines, doubling 33 more | 30 a second |
+| Pouring bars: copy the row above, add 24 dots | 176 rows in 89 lines | 60 a second |
+| Rows by DMA, each from its own place | 64 wide: 48 lines for 176. 96: 62. 128: 73. 256: 152 | Twisters, roads |
+| 128-wide row **and** a sound sample, one a line | Exactly one line each; about half the line to spare | Twister with sampled drums |
+| 64 new sprite shapes | 37 lines | A large solid object, any shape |
+| 64 sprite positions | 7 lines | |
+| Palette change by line | 20 colours on every line; step A proof passed | Full-screen colour waves |
+| Whole palette | 8 lines (C) | Bars, floors, pulses |
+| Hardware lines, 256x192 | **35 ticks a dot** | 3,840 dots in 75 lines |
+| Hardware lines, 512x384 | **31.5 ticks a dot** | About 11,000 dots a picture at 30 a second, drawn and rubbed out |
+| Keyed copies, 32x32 | 24 in 140 lines: slow | Use sprites instead |
+
+Other facts that shape the design:
+
+- 64 sprites of 16x16, at most **16 on a line**.
+- No scroll by line and no line interrupt: the CPU waits for the line.
+- Modes: 256x192 and 512x384, both in 256 colours out of 16 million. Two pictures, swapped once a frame.
+- The border uses palette entries 0-7, so colour can reach the edge of the 640x480 monitor.
+- In 256x192 the whole picture fits in slots 2-7. A dot's address is then simply its row and column. This makes dots fast.
+- 1,792K of added memory. Video and added memory are not cleared at power-up.
+- Two AY chips, six voices, mono. Sampled sound only by CPU writes, one a line.
+- Command 13 and FILL are not used. The speaker connector has never been tried.
+
+Real scenes cost about 13% more than such loops suggest (step A: 607 lines where 537 were planned). The budgets below add 15%.
+
+## 3. The show
+
+24 frames a beat, 96 frames a bar. This is what the framework already has.
+
+| # | Scene | Bars | Seconds | Pictures a second | Budget |
 |---|---|---|---|---|---|
-| 1 | FIRST LIGHT | 24 | 38 s | stock, 1, 2, 6 | 4,096 colours in 512x384 |
-| 2 | FLIGHT | 28 | 45 s | 1 | CPU speed, 1x to 8x |
-| 3 | WORMHOLE | 20 | 32 s | 2 | Textured 3D by the CPU |
-| 4 | RELIC | 24 | 38 s | 2 | 64 sprites, new shapes every frame, and DMA |
-| 5 | SIGNAL | 24 | 38 s | 6 | 512x384 line drawing |
-| 6 | VOICES | 24 | 38 s | 2 | Sampled sound with a full-screen colour twister |
-| 7 | DAYLIGHT | 32 | 51 s | 4 | Scrolling panorama, 4,096 colours, credits |
+| 1 | BURST | 8 | 13 | 60 | 120 of 262 lines |
+| 2 | SOLIDS | 12 | 19 | 60 | 175 of 262 |
+| 3 | ROAD | 12 | 19 | 60 | 205 of 262 |
+| 4 | GLASS | 8 | 13 | 30, sparks 60 | 375 of 524 |
+| 5 | TUNNEL | 12 | 19 | 30 | 440 to 505 of 524 |
+| 6 | DOTS | 12 | 19 | 60 | 215 of 262 |
+| 7 | TWIST | 12 | 19 | 60 | every line, half used |
+| 8 | ROTOR | 12 | 19 | 30, swarm 60 | 410 of 524 |
+| 9 | POUR | 8 | 13 | 60 | 205 of 262 |
+| 10 | THREAD | 8 | 13 | 30 | 450 of 524 |
+| 11 | WAVES | 16 | 26 | 60 | 192 lines of colour, 25 of the other 70 |
+| 12 | MEGAMIX | 8 | 13 | as each scene | as each scene |
+| 13 | FINALE | 12 | 19 | 60 | 225 of 262 |
 
-Captions sit in the bottom 16 lines: our own font, one line, at most 32 letters (64 in wide modes), sentence case. Each stays at least 4 s.
+All budgets are C and E, built from the V figures above, with the 15% added; the lists under each scene are before it. Each is proved on the bench before its art is made.
 
-### Part 1: FIRST LIGHT
+**Words on screen:** one short line at the bottom for the first two bars, then gone. It says what the machine is doing.
 
-**What you see.** One scene, a sun coming up over a bay with headlands and an old lighthouse, drawn four ways. Each step is a wipe on a bar.
+### 1. BURST
 
-| Bars | Picture | Caption |
-|---|---|---|
-| 1-3 | Stock 2068 screen: 8 colours, clashing | "1983: two colors in every square" |
-| 4-6 | Mode 1 | "16 colors, each one of 16 million" |
-| 7-9 | Mode 2 | "256 colors" |
-| 10-20 | Mode 6 | "512 x 384 and 4,096 colors" |
-| 21-24 | The light moves from dawn to morning, and the title appears | "SECOND SUNRISE" |
+Out of black, a ring of 64 shaded balls bursts from the centre on each of the first beats, through 256 stars. Each burst is bigger and spins the other way. On bar 5 the balls rush in and form the title, one letter group a beat. On bar 7 the title turns edge-on and flies at the viewer.
 
-**How.**
+- **Layers:** stars (CPU dots), 64 sprites, pulsing border.
+- **Budget:** stars 50 E, sprite paths 30 E, records 7 V, palette 8, music 3.
+- **Caption:** "64 sprites, 60 times a second"
+- **Colours:** black, white-hot, orange. **Out:** a ball fills the screen on the beat.
 
-- **Ring palette:** entries 0-15 are fixed. Entries 16-255 are a ring of 240. Every line renews 20 entries that no longer show. 192 x 20 = 3,840 = 16 x 240, so the ring closes and the next frame starts right.
-- **Colours:** 3,840 + 240 + 16 = 4,096 loads a frame. The build script counts the distinct colours really seen, and the caption says that number.
-- **Light change:** the dots stay the same. Eight palette streams of 12K each are made from the same scene under a higher and higher sun.
-- **Movement:** birds as sprites and glints on the water, both in fixed colours.
-- **Art:** rendered by our own script (sky, sea, hills, lighthouse), then a colour optimiser with dither.
+### 2. SOLIDS
 
-**Budget a frame.** 192 lines are the palette loop. In it, 1,129 to 1,437 of 1,792 ticks are used (V). The other 70 lines hold music, sprites and glints: about 15 (E).
+Three big filled shapes tumble and swing round each other, lit from one side. Each 4 bars they turn into others: cubes, then pyramids and eight-sided gems, then one huge star-shaped solid that punches forward on each kick. Thick colour bars roll behind them, and sparks fly off on the snare.
 
-**Colours:** ink blue, rose, apricot. **Out:** the sun swells to white.
+- **How:** 3D by the CPU, rows filled by the drawing engine. The bars are 88 bands whose colours move, so they cost almost nothing.
+- **Budget:** clear 30 C, about 400 rows 67 C, corners and edges 30 E, palette 8, 32 sparks 14 E, music 3.
+- **Caption:** "Solid 3D: three shapes, 60 pictures a second"
+- **Colours:** teal and magenta solids, gold bars on deep blue. **Out:** the star grows until one face fills the screen.
 
-### Part 2: FLIGHT
+### 3. ROAD
 
-**What you see.** Flying low over the same coast, now in 3D: sea, beaches, hills, snow. It starts as a slide show at 1x, then the speed doubles on the beat until it is smooth.
+A striped road races towards us, twisting, climbing and dropping. A great golden wheel, 128 dots across, spins and leaps along it. Hills slide past behind. On bar 5 the day flips to neon night. On bar 9 the road goes into a corkscrew of bends.
 
-**Captions:** "The 1983 speed: 1x", "2x", "4x", "8x", then "Every dot is worked out by the CPU".
+- **How:** each of 176 rows is its own DMA from a road picture, so every row bends by itself. The wheel gets 64 new sprite shapes a frame. This is the step A proof P3, with a road in place of the sea.
+- **Budget:** proof P3 184 V, road shape 12 E, more music and paths 5 E.
+- **Caption:** "Every row moves by itself"
+- **Colours:** hot red and white kerbs, violet sky; then black and neon. **Out:** the wheel jumps at the viewer.
 
-**How.** A height map and a colour map of 128x128. 128 columns, 48 steps deep, nearest first. 512 ray directions are precomputed (48K), so the heading is free and the camera can bank round hills. Drawn 128x88, each dot doubled across (two dither nibbles in a byte) and each row doubled by the engine.
+### 4. GLASS
 
-**Budget a picture at 8x.**
+A see-through cut gem spins fast. We see its front and back faces at once, and the colours mix where they cross. It changes shape each 2 bars: gem, cube, long crystal, double pyramid. It stretches on the kick. Sparks orbit it, passing in front and behind.
 
-| Work | Lines | |
-|---|---|---|
-| Sampling 128 x 48 | 344 | C from V |
-| Drawing 128 x 88 | 125 | C from V |
-| Doubling the rows | 33 | V |
-| Column setup, camera, music | 35 | E |
-| **Total** | **537 of 786** (3 frames) | **20 pictures a second**, a third to spare |
+- **How:** on each row the front and back faces are cut into 4-6 pieces, each a mixed colour.
+- **Budget for a picture:** clear 20, about 800 pieces 134 C, working out the pieces 110 E, corners 15 E, sparks twice 25 E, bars and music 20.
+- **Caption:** "See-through 3D"
+- **Colours:** ice blue, rose, lime on plum. **Out:** it spins down to a point, which opens as a hole.
 
-At 1x it gives about 2 to 3 pictures a second (E). That is the point of the part.
+### 5. TUNNEL
 
-**Colours:** 16 chosen for the land: deep teal, sand, moss, violet shade, snow. The sky and border are a palette gradient by line. **Out:** the nose lifts into cloud, then black.
+We fall down a twisting, ribbed tunnel. Its far end swings about, and its light flashes run towards us on the beat. A spiked mine tumbles ahead of us and dodges. On bar 5 the wall changes from metal to lava, on bar 9 the spin reverses and the speed doubles.
 
-### Part 3: WORMHOLE
+- **How:** a table for each dot's angle and depth, read by the CPU; the mine is 36 sprites with new shapes each picture.
+- **Budget for a picture:** tunnel 395 V, shapes 21 C, records 4, music, palette and sway 20 E.
+- **Caption:** "11,000 texture dots, 30 times a second"
+- **Colours:** steel and cyan, then ember. **Out:** the light at the end whites out the screen.
+- **The tightest scene.** If it misses, the tunnel drops to 128x80.
 
-**What you see.** A fast flight through a twisting throat of carved, glowing stone. Light runs down the walls with the drum, and the far end sways. Halfway, the stone turns to molten glass.
+### 6. DOTS
 
-**Captions:** "11,264 texture dots, 30 times a second", "A table, a texture and a fast Z80".
+The white breaks into 512 dots. They swirl into a ball, a ring, a cube, a spiral shell, a wave and a word, one shape every 2 bars. The whole cloud spins on two axes. On the kick it swells; on the snare it scatters and snaps back.
 
-**How.** A table gives the angle and depth of each dot. The CPU adds one offset for spin and speed, then reads the texture. The table is bigger than the window, so the camera can sway. The texture is drawn as a spiral so its seam closes, and it is mapped twice in memory so no masking is needed. 128x88, doubled both ways.
+- **How:** the V loop above, and each dot slides from one shape to the next. Near dots are bright, far ones dark.
+- **Budget:** turn and plot 119 V, rub out 13 V, turning tables 20 E, sliding 34 E, music 3.
+- **Caption:** "512 dots in 3D"
+- **Colours:** white to amber to violet, on a dark moving gradient. **Out:** the dots fall into one upright line.
 
-**Budget a picture.** Tunnel 362 (V) + rows 33 (V) + music and sway 15 (E) = **410 of 524 lines: 30 pictures a second**.
+### 7. TWIST
 
-**Colours:** basalt black, ember, then bottle green and ice. **Not like LEAPSHOW's tunnel:** that one is rings; this one is a textured wall. **Out:** the light at the end fills the picture.
+The line widens into a tall four-sided column that twists, untwists and whips from side to side, with patterned faces running up it. Sampled drums and a shouted chord hit at the same time. Its colours snap on each snare. On bar 7 it bends like rubber. A swarm of sprites winds round it like a second ribbon.
 
-### Part 4: RELIC
+- **How:** one row a line by DMA from 32 turns of the column, and one sound sample a line. Sound by three volumes of the second AY, as in the step A proof P2.
+- **Budget for a line:** row and sample about 930 of 1,792 ticks V. Colours and choosing the row 350 E.
+- **Caption:** "Sampled drums, one step on every line"
+- **Colours:** copper and turquoise, then lime and violet. **Out:** it stops face-on, and its pattern becomes the next scene's floor.
 
-**What you see.** A large golden astrolabe with eight jewelled arms, 128 dots across, turns over a moonlit sea. Every row of the sea slides at its own pace. Its glow lies on the water.
+### 8. ROTOR
 
-**Captions:** "64 sprites, redrawn 60 times a second", "Every row of the sea moves by itself".
+The pattern fills the screen and starts to spin, zoom and lurch, in and out on the beat. Above it a swarm of 64 glass balls flies in formation: a ring, a helix, a cube, a figure eight. The swarm moves at twice the rate of the floor. On bar 7 the floor becomes a bright maze of arrows.
 
-**How.**
+- **How:** the CPU writes its own row code for each picture, because every row steps the same way.
+- **Budget for a picture:** floor 298 V, making the row code 10 E, swarm twice 40 E, music 6.
+- **Caption:** "Spin and zoom by the CPU, 64 sprites on top"
+- **Colours:** black and yellow with red balls, then pink and sky blue. **Out:** it zooms in until one square fills the screen.
 
-- **Object:** our own ray tracer makes 24 pictures. Eight equal arms mean 24 steps of 1.9 degrees look like a full turn.
-- **Shapes:** each frame DMA writes the next 16K into shapes that are not showing. There is room for four sets.
-- **Sea:** 176 DMA goes, one a row, each from its own start in a wide picture, into the hidden picture; then swap. This stands in for the line scroll the board does not have.
+### 9. POUR
 
-**Budget a frame.** Shapes 37 + rows 152 + records 7 (all V) = 196. Music and paths 12 (E). **208 of 262 lines: 60 pictures a second.**
+Shaded bars pour down the screen like ropes of hot metal, folding over themselves. There are two, then they split and weave. Behind them a slow colour wave, in front a bouncing row of large letters made of sprites: the demo's name again, in a new face.
 
-16 sprites on a line is the limit, and the object uses 8. Up to 8 more can be sparks.
+- **Budget:** two ropes 150 C, letters 18 E, palette 8, music 3.
+- **Caption:** "Each row is the row above, plus a bar"
+- **Colours:** silver, copper, blue steel. **Out:** the ropes swing apart like a curtain.
 
-**Colours:** night blue, moon silver, gold, one red jewel. **Out:** the relic shrinks to a point, which becomes the dot of the next part.
+### 10. THREAD
 
-### Part 5: SIGNAL
+Glowing wire in 512x384. A knot spins and ties itself into a ring, a shell, a star and a flower. Its old positions stay as a fading trail of colour, so it leaves ghosts as it turns. Two knots chase each other at the end.
 
-**What you see.** A black scope screen. The dot starts to draw: a glowing thread folds into flowers, knots and shells, and each shape bends into the next. Old strokes fade as on a phosphor tube.
+- **How:** hardware lines; each new picture takes the next colour and the palette fades the old ones.
+- **Budget for a picture:** at most 11,000 dots, drawn and then rubbed out, 390 C; corners 40 E, music and palette 15. The build refuses a shape with more dots.
+- **Caption:** "512 x 384, drawn by the chip"
+- **Colours:** electric green, then white to blue. **Out:** the wire shakes itself into noise, then stripes.
 
-**Captions:** "512 x 384: drawn by the chip, line by line", "The fading is only the palette".
+### 11. WAVES
 
-**How.** Curves from sine tables, 200-256 short lines a picture. Each new curve uses the next colour number, and the palette makes older numbers darker. The oldest curve is drawn over in black. Lines are mode 6, at 31.5 ticks a dot.
+The whole monitor ripples with colour, edge to edge, thousands of shades rolling through each other. Large letters ride across on a deep wave, tipping up and down with a mirrored row below: hello, thanks, and the credits. The colours jump to a new set each 4 bars, and the ripple changes direction.
 
-**Budget.** 30 pictures a second means 524 lines. Hold to 400 lines of drawing: 22,700 dots (C), half to draw and half to erase, so **at most 11,000 dots a curve**. The curve tables are checked against this at build time.
+- **How:** 20 new colours on each of 192 lines, in two halves that slide against each other. Letters are sprites of 32x32, 8 across (the 16-on-a-line limit); the mirror row is part of the picture's fixed colours, or dropped if it does not fit.
+- **Budget:** colour loop 192 lines, 0 late in the step A proof P1, but with only 0.17 of a line spare. So 16 colours a line if 20 is too tight here. Of the other 70 lines: letters 12, choosing rows 7 E, music 3.
+- **Caption:** none; the letters talk. They say how many colours are on the screen, as counted by the build.
+- **Out:** the letters blow away.
 
-**Colours:** green-white heart, sea-green tail, one amber thread for the second half. **Out:** the trace falls flat into a line, which starts to shake with a voice.
+### 12. MEGAMIX
 
-### Part 6: VOICES
+Eight cuts, one bar each, back through the scenes: solids, tunnel, twister, dots, glass, road, rotor, thread. Each comes back in new colours and at its wildest moment.
 
-**What you see and hear.** A choir comes in: sound this machine has never made. A tall ribbon of silk, coloured in full 24-bit, twists down the whole monitor and swells with the sound.
+- **How:** the same scene code with a "variant" number. No new art.
+- **Needs:** every scene ready in 6 frames or less after a cut. That is a rule for all scenes.
 
-**Captions:** "Real recorded sound? No: made by the CPU", "15,720 sound steps a second, 16 new colors a line".
+### 13. FINALE
 
-**How.**
+Everything together at 60 a second: colour bars roll, a large gem spins in the middle, 256 dots circle it as a ring, and 64 sprites fly round in formation and spell the last words. On the last bar it all falls into the centre, goes dark for one beat, and BURST starts again.
 
-- **Sound:** once a line the CPU writes three volumes of the second AY, used together as a level of 256 steps. The first AY plays bass and bells. The choir is our own synthesis (formants), 5 bars, 125K.
-- **Ribbon:** the picture never changes. Each line loads 16 colours from a table of turns. Four sets of 16 take turns by line, so the line being shown is never touched.
-- **Full height:** the sound loop must run in all 262 lines, so music and movement are cut into small pieces, one a line.
+- **Budget:** clear and gem 90 C, dots 66 C, sprites 20 E, palette 8, corners 10 E, music 3.
+- **Colours:** all the scene colours in turn.
 
-**Budget a line.** Waiting, 48 palette bytes, three volumes and the border: no line of 192 ran over (V). The code for the other 70 lines is E.
+### Cuts
 
-**Colours:** plum, copper, pearl. **Out:** the ribbon unrolls into a horizon.
-
-**If the sound fails the proof:** the choir becomes drums and short stabs, or the part keeps only the ribbon with AY music. The show still works.
-
-### Part 7: DAYLIGHT
-
-**What you see.** Full day. A slow ride along the coast from part 1: harbour, town, orchards, the lighthouse again. Large letters ride past on a wave, with greetings and credits. The sun goes down, and the picture ends on the first frame of part 1.
-
-**Captions:** "Scrolling in 4,096 colors", then the controls: "Q leaves, any other key: next part".
-
-**How.** The ring palette of part 1, in mode 4. Scrolling sideways does not disturb it, because the colours belong to rows. The panorama is 1,024 wide; the one or two columns coming in are written between frames. Letters are sprites in the 16 fixed colours.
-
-**Budget a frame.** Palette loop: 192 lines. Of the other 70: columns 10 (E), records 7 (V), music 3 (E), letter paths 8 (E). **28 of 70.**
-
-**Colours:** clear blue, white walls, orange roofs, green; then back to rose and ink.
+- A cut lands on the first beat of a bar. The last beat before it is the way out, drawn by the old scene.
+- The screen is one plain colour for at most 6 frames (a tenth of a second) while the next scene sets up. 48K goes to the screen in under half a frame (V).
+- **Flashes:** never more than three bright flashes a second. Pulses on the kick are in the border or the shape, not the whole screen.
 
 ### Music
 
-- **Form:** one piece in D, with one 8-note theme that every part wears in new clothes.
+Fast, driving and original: 150 beats a minute, drums nearly all the way, a hook that returns in every scene.
 
-| Part | Sound |
+| Scenes | Sound |
 |---|---|
-| 1 | A single pure voice, then a chord a mode: more colour, more notes |
-| 2 | Bass and drums; the tempo feel doubles with each speed step |
-| 3 | Driving arpeggio, full drums |
-| 4 | Slow bells, echo, no drums |
-| 5 | The theme as a lone lead; the trace bends with it |
-| 6 | Choir over bass and bells |
-| 7 | Everything, then the single voice again |
+| 1 | Hits, a rising noise, then the beat drops |
+| 2, 3 | Kick on every beat, rolling bass, the hook |
+| 4, 5 | Broken beat, fast arpeggio, a second tune |
+| 6 | Half the drums drop out for 4 bars, then a build |
+| 7 | Sampled drums and chord stabs, the heaviest part |
+| 8, 9 | The hook in a new key, echo |
+| 10 | Thin and tense, a long build |
+| 11 | The big tune |
+| 12, 13 | Everything; drum fills on each cut |
 
-- **Made by:** `music/score.mjs` (the notes as text) and `music/synth.mjs` (instruments: envelopes, vibrato, echo, drums). The build turns it into a list of AY register changes for each frame.
-- **Player:** about 250 bytes (E). It copies the changes for this frame. Data: up to 128K (E: 7 bytes a frame).
-- **Sync:** the build writes `cues.inc` with the frame number of every bar, hit and part. Parts read the frame number; nobody counts by hand.
-- **Listening:** the build also writes a WAV, so the music can be judged before any part exists.
-- **Mono:** no stereo tricks.
+- **Made by** our own score and instruments in JavaScript, packed for each frame as the framework already does. At most 128K.
+- **Listening:** the build writes a WAV. The owner hears it with the film.
+- **Sync:** `cues.inc` gives every kick, snare and bar to the scenes.
 
-## 3. How it loads, and the framework
+## 4. Framework: what changes
 
-### Loading and leaving
+Step A's framework, loader, music player, bench and checks all stay. Three small changes, in this order:
 
-1. Card: `FILES/SUNRISE.TAP` (loader, font, loading picture) and `SUN1.DAT` to `SUN4.DAT`, each at most 416K.
-2. Start CLASSIC + * COMMANDS, press J, type `"c:sunrise"`, press ENTER.
-3. The loader sets 8x, saves BASIC's memory and palette, and reads the files with `INIR` from register `$C7`. The screen shows the horizon line growing as the bar.
-4. Each bank has a checksum. A bad or missing file gives a plain message, "SUN3.DAT is missing or damaged", and goes back to BASIC.
-5. Q or Esc leaves at any time. BASIC returns as it was: memory, palette, speed, silence, no sprites. Any other key goes to the next part.
+1. **More code banks.** Only 9-15 are free for code, and there are 13 scenes. Add 36-41 as well, and keep 42-43 for shared tables (sines, multiply tables, perspective). The parts' data then starts at 44. Changes: `layout.mjs`, and the two places in `build.mjs` that use `BANKS.code + i`. The part table already holds a bank number, so `frame.asm` needs nothing here.
+2. **A part may be listed more than once,** with a variant number the part can read (`F_VARIANT`). Used by MEGAMIX. Changes: one more byte in the part table and its lookup.
+3. **The movement figure** in `verify.mjs`, and a count of frames from the cut to the first picture of the next scene.
 
-Total size: at most 1,624K. Reading time is **U**: 7 to 16 s if the card gives the lab documents' guess of 100-250 KB/s. Step A measures it.
+Also:
 
-Nothing is read from the card during the show.
+- The rule "end on a plain colour" stays. `leave` must be quick: the way out is drawn by `frame` in the last beat.
+- `FW_TICK` already puts slot 2 back after the music, so a scene may use slots 2-7 for the picture.
+- **Proofs P1, P2 and P3 are used** by scenes 11, 7 and 3. **P5, the landscape, is not used.** Keep it as a spare scene.
+- `PLAN` in `layout.mjs` describes version 1; replace it with the table below.
 
 ### Memory
 
@@ -250,178 +281,113 @@ Nothing is read from the card during the show.
 |---|---|
 | 0-7 | Left alone |
 | 8 | Framework |
-| 9-15 | Code of parts 1-7, 8K each |
+| 9-15, 36-41 | Code of the 13 scenes |
 | 16-31 | Music |
-| 32-33 | BASIC's memory and palette, saved (not in the files) |
-| 34-35 | Font and captions |
-| 36-81 | Part 1: pictures 36-69, eight palette streams 70-81 |
-| 82-94 | Part 2: rays 82-88, heights 89-90, colours 91-92, other 93-94 |
-| 95-105 | Part 3: table 95-100, two textures 101-104, other 105 |
-| 106-165 | Part 4: 24 shape sets 106-153, sea 154-164, other 165 |
-| 166-168 | Part 5 |
-| 169-186 | Part 6: choir 169-184, tables 185-186 |
-| 187-212 | Part 7: panorama 187-208, palettes 209-210, letters 211-212 |
-| 213-223 | Spare, 88K |
+| 32-33 | BASIC's palette, saved (not in the files) |
+| 34-35 | Font |
+| 42-43 | Shared tables |
+| 44-215 | Scene data, given out by the build in order |
+| 216-223 | Spare |
 
-Slots while the show runs: slot 0 is the framework, slot 1 the part's code. Slots 2-7 belong to the part. The tunnel uses 2 for table, 3 for video, 4-5 and 6-7 for the texture twice.
+Scene data in banks (E): BURST 4, SOLIDS 2, ROAD 66, GLASS 2, TUNNEL 25, DOTS 4, TWIST 42, ROTOR 7, POUR 2, THREAD 2, WAVES 12, FINALE 4. Together 172.
 
-### Framework
+Files: at most 206 banks, 1,648K, in four files. Four files hold 208. So data is nearly full; ROAD's wheel can drop from 24 to 16 pictures if needed.
 
-- **Interrupts stay off.** A part calls `tick` at least once every 30 lines. `tick` looks at the frame counter (`$65`), plays the music and reads the keys. So the stack pointer is free for fast table reading, and the palette loop is steady. Never use HALT.
-- **Calls in a part:** `init` (hidden set-up), `frame`, `leave`. The framework ends the part at its bar.
-- **Shared routines:** `tick`, `flip`, `dma`, `palette fade`, `ring` (palette by line), `caption`, `wait for line`, `sprites off`, `map`.
-- **Transitions:** the old part ends on a plain colour. The next part sets up behind it, in the hidden picture, and starts on the bar.
-- **Machine rules every part keeps:**
-  - Clear all memory it uses. The board does not.
-  - After a mode write, wait for the record clear (3,072 clocks).
-  - Never change a palette entry that this line or the next one shows. This also hides the one-line difference between lab and board.
-  - Never use command 13 or FILL.
+Loading, leaving, keys and the typed start, `LOAD "c:sunrise"`, are as built in step A. Card time is still **U**.
 
 ### Files
 
 ```
 demos/megademo/
-  README.md            how to run it
-  build.mjs            builds everything
-  layout.mjs           the bank table above: the only copy; writes layout.inc
-  frame/               framework, loader, player, caption font
-  lib/                 render, colour optimiser, ring palette, sprite cutter, savePng
-  music/               score, instruments, choir, player data
-  parts/1-first-light/ part.asm, art.mjs, test.mjs  (the same in 2-flight ... 7-daylight)
-  proofs/              small proof programs of step A
-  verify.mjs           the lab check
-  bench.mjs            the HDL bench check
-  shots/               pictures looked at
+  film/                the mock-up film, one script a scene
+  shared/              3D, rows, dots, letters: used by several scenes
+  parts/<scene>/       part.asm, art.mjs, proof notes
+  music/               score, instruments, samples, cues
 ```
 
-Assembler: `sjasmplus`, as for the other demos. Each part is assembled alone at the address of slot 1, with `layout.inc`, `frame.inc` and `cues.inc`. Made files go to `gen/`. The `.TAP` is committed, as AFTERGLOW's is; whether the 1.6 MB of `.DAT` is too is settled in step C with the public download.
+The rest is as step A made it.
 
-`node demos/megademo/build.mjs --part 3` makes a short version with one part, for quick work and for the bench.
+## 5. Proofs
 
-## 4. Testing
-
-### Without the board
-
-| Check | What it proves | How |
-|---|---|---|
-| `verify.mjs --part N` | The part runs, its frame rate, no missed frames, music in step | Lab at 8x; saves pictures at each caption and on the bars |
-| `verify.mjs` | The whole show | Types `"c:sunrise"` as the owner will; then Q, and `PRINT 2+2` |
-| `bench.mjs --part N` | **The real budget**, 0 late lines, same picture as the lab | The part's code on the Verilator bench for a few frames, like `tests/fpga-scld2m.mjs demo-*` |
-| Build checks | Bank sizes, part 5's dot limit, colours counted, each palette change safe | In `build.mjs`; the build fails |
-| Dirty memory | Nothing relies on cleared memory | Fill added and video memory with noise first |
-| Pictures | It looks good | The builder opens every picture. The Opus review opens them again |
-| Video | Movement and timing | `tools/demo-video.mjs` gets a `sunrise` choice; the owner can watch it |
-
-- Each check is run by name, once. Not `--all`.
-- Lab timing counts only for a first look. A part passes its budget on the **bench**.
-
-### Only the board can say
-
-| Question | How |
-|---|---|
-| Time to read 1.6 MB from a real card | The loader shows its own time in the proof version |
-| Does the choir sound clean | The owner listens |
-| Flicker or a torn line in the ring palette | The owner looks; the debug build's LATE, LOST and SLIP lines if in doubt |
-| Colour and smoothness on a real monitor | The owner looks |
-
-Files go to the card with `tools/fpga-send.mjs FILE --to FILES`, from the board menu, at 9-18 KB/s. The full set would need 90 to 180 s (C). Sending needs the owner's OK each time, and quiet time agreed with the LeapNext session.
-
-### Proofs first
-
-These small programs come before any art. If one fails, the plan changes while it is cheap.
+Each proof is the first job of the builder who owns the scene, with plain art, on the **bench**. No art before its proof passes.
 
 | # | Proof | Passes when | If it fails |
 |---|---|---|---|
-| P1 | Ring palette in modes 6 and 4, with a test picture, border and sprites | Lab and bench show the same picture, 0 late lines; clean on the board | 16 colours a line, or a double set by turns |
-| P2 | One sound step a line in **all 262 lines**, with the ribbon and the music player | No line over on the bench; clean on the board | See part 6 |
-| P3 | 64 new shapes + 176 DMA rows + records every frame | 60 a second on the bench, no tear | Rows in pairs: 88 goes |
-| P4 | Read four 416K files and check them | Right in the lab; time known on the board | A title screen with music while it loads, or less data |
-| P5 | One full landscape picture from real maps | 3 frames or less on the bench | 40 steps, or 15 pictures a second |
+| Q1 | SOLIDS: three turning solids over moving bars | 60 a second, 215 lines or less | Two solids |
+| Q2 | TWIST: 128-wide row, sample, 5 colours on every line; music in the other 86 | No line late, samples evenly spaced | 96 wide, or AY drums |
+| Q3 | DOTS: 512 dots while changing shape | 60 a second | 400 dots |
+| Q4 | ROTOR: floor at 30, swarm at 60 | Both steady | Swarm at 30 |
+| Q5 | GLASS: front and back faces mixed | 30 a second | A simpler gem |
+| Q6 | POUR: two ropes and letters | 60 a second | One rope, wider |
+| Q7 | TUNNEL with the mine | 30 a second | 128x80 |
+| Q8 | WAVES: two halves of colour, letters on top | No line late | 16 colours a line |
+| Q9 | A cut from any scene to any other | 6 frames or less | Shared tables kept ready |
+| Q10 | THREAD: 11,000 dots | 30 a second | Fewer dots |
 
-P1 also finds where in the line the number in `$66` changes, so the border can change cleanly at the edge.
+Q2 is the riskiest: it has been measured as a bare loop only, and nobody has heard the sound.
 
-## 5. Build steps
+## 6. Build steps
 
-All builders are **Sonnet**. Reviews are **Opus**, which the owner asked for. Each builder commits only its own paths, never `git commit -a`, and pushes when its checks pass. Each adds one line to `docs/STATUS.md`. A builder stops for an owner decision or when a check fails twice.
+Builders are **Sonnet**, reviews are **Opus**. Each builder commits only its own paths, pushes when its checks pass, and adds one line to `docs/STATUS.md`. It stops for an owner decision or when a check fails twice.
 
 ```
-A framework and proofs -> review 1 -> owner's board look
-   -> B1 music | B2 parts 1, 7 | B3 parts 2, 3 | B4 parts 4, 5, 6   -> review 2 (first parts) -> review 3 (all)
-   -> C join and finish -> review 4 -> owner's board run
+A framework (done) + 3 changes -> review 1
+B0 film and first music -> THE OWNER WATCHES -> changes to the film
+B1 music | B2 3D shapes | B3 rows and colour | B4 CPU scenes  -> review 2 (proofs, first scenes) -> review 3 (all)
+C joins, MEGAMIX, FINALE -> review 4 -> owner's board run
 ```
 
-### A. Framework and proofs (1 builder)
-
-- **Files:** `frame/`, `lib/`, `proofs/`, `layout.mjs`, `build.mjs`, `verify.mjs`, `bench.mjs`, and a dummy part with a caption.
-- **Brief:** sections 1, 3 and 4 of this plan. Learn the pattern from `demos/wow/`. Use `demos/hw.inc`, `demos/dma.inc` and `demos/storage.inc`. Base the bench on `tests/fpga-scld2m.mjs` and `fpga/sim/trace/scenarios-scld2.mjs`, and do not change what they do now.
-- **Order:** bench check, `tick` and loader, then P1 to P5, then the part calls and captions.
-- **Done when:**
-  - Two dummy parts play, change on a bar, skip by key and leave cleanly to BASIC.
-  - P1-P5 pass on the lab and bench, with a table of measured lines added to this plan.
-  - It works from noisy memory.
-- **Review 1:** the timing proofs, the exit, the part calls. The calls are frozen after it.
-- **Then the board:** P1, P2 and P4 as one small `.TAP` with its data, looked at and listened to by the owner. B2's and B4's ring and sound work waits for this; the rest can start.
-
-### B. Music and parts (4 builders, side by side)
-
-Each works only in its own folders. A change to `frame/`, `lib/` or `layout.mjs` is asked for, not made.
-
-| Builder | Work | Done when |
+| Step | Work | Done when |
 |---|---|---|
-| **B1 music** | Score, instruments, choir, `cues.inc`, WAV. Gives a plain click track with the right cues first, so others can start | 176 bars, loops cleanly, at most 128K; the WAV of each part noted for the review; choir played by P2's code |
-| **B2 pictures** | Renderer for the coast, colour optimiser, part 1, then part 7. Start with three still pictures | Distinct colours counted; the light change has no flash; scroll is smooth; 0 late lines |
-| **B3 CPU 3D** | Part 2, then part 3 | 20 and 30 pictures a second **on the bench**, even pace; 1x to 8x steps on the beat |
-| **B4 chip** | Part 4, then 5, then 6 | 60, 30 and 60 a second on the bench; part 5 inside 11,000 dots; part 6 no line over |
+| **A2** (A's builder) | The three changes | Dummy parts still pass; a part listed twice plays twice |
+| **B0 film** | A PC script draws each scene at its real size, colours and rate, 6-8 s each, with its cut. Rough music under it. One MP4 | The movement figure passes; the owner has watched it and said yes or what to change |
+| **B1 music** | Score, instruments, drum samples, cues, WAV | 140 bars, loops cleanly, 128K or less |
+| **B2 shapes** | `shared/` 3D first, then SOLIDS, GLASS, THREAD | Q1, Q5, Q10, then the scenes |
+| **B3 rows** | ROAD, TWIST, WAVES, POUR | Q2, Q8, Q6, then the scenes |
+| **B4 CPU** | DOTS, ROTOR, TUNNEL, BURST | Q3, Q4, Q7, then the scenes |
+| **C** | Real cuts, MEGAMIX, FINALE, loading picture, README, video, the owner's check page with exact keys | Q9; the typed run plays twice round; Q leaves from every scene |
 
-Every part is also done only when:
+**A scene is done when:**
 
-- its captions are on screen and true;
-- its pictures were opened and look finished: no empty areas, no clash, nothing cut off;
-- it starts from any other part by key, and leaves no sprites, sound or odd scroll behind.
+- it holds its rate on the bench and passes the movement figure;
+- it looks like the film, at least as good: the builder opens pictures from every bar, and eight in a row to see the movement;
+- something changes every 4 bars, and its cut in and out lands on the beat;
+- it starts from any other scene by key and leaves nothing behind.
 
-**Stills before code:** each builder first makes one still picture of each part with its art script and looks at it. Poor art is fixed there.
+**Reviews:** 1 the three changes and the calls. 2 the proofs and one scene from each builder. 3 all scenes. 4 the whole show as a viewer, from the video: where does it sag?
 
-- **Review 2 (mid):** parts 1, 2 and 4 and the first half of the music: looks, code, budgets.
-- **Review 3 (end):** all parts. Findings go to the builder that owns the part.
+**The film is the cheapest step and the most useful one.** The reference's author says the same: his best scenes were second tries, judged from short films before any code.
 
-### C. Join and finish (1 builder; can be A's, continued)
+**Size (E):** 7 Sonnet runs (A2 and C can be the same builder) and 4 Opus reviews. About 6,000 lines of assembly and 4,500 of script. To spend less, drop POUR first, then THREAD.
 
-- Real cues, transitions between real parts, the loading screen, loop, final files, README, video, one page in the docs for the owner's check with exact keys.
-- Ask the owner before adding it to the public download. `tools/fpga-release.mjs` has the demo list.
-- **Done when:** the full typed run plays twice round in the lab with no missed frame beyond each part's rate; Q works in every part; every part passed the bench; the video exists.
-- **Review 4:** watches the video's pictures from start to end as a viewer: is any part dull, unclear or like another?
-- **Then the owner's run on the board.**
+## 7. Testing
 
-### Size
+| Check | What it proves |
+|---|---|
+| `verify.mjs --part N` | Runs in the lab from noisy memory; pictures; movement figure; no missed frames |
+| `bench.mjs --part N` | **The real budget**; no late lines; the same picture as the lab |
+| `verify.mjs` | The whole show, started by the owner's own keys; Q; then `PRINT 2+2` |
+| `tools/demo-video.mjs` | The film of the real thing, for review 4 and the owner |
 
-| Step | Runs | New code (E) |
-|---|---|---|
-| A | 1 Sonnet | 1,500 lines of assembly, 1,200 of script |
-| B1 | 1 Sonnet | 900 of script, 100 of assembly |
-| B2 | 1 Sonnet | 900 of assembly, 1,200 of script |
-| B3 | 1 Sonnet | 1,100 of assembly, 600 of script |
-| B4 | 1 Sonnet | 1,400 of assembly, 1,000 of script |
-| C | the A builder again, or a fresh one | 300 of each |
-| Reviews | 4 Opus | none |
+Run each by name, once. Not `--all`.
 
-To spend less: run B2, B3 and B4 one after another with one builder, or drop part 5 first, then part 3. The show still has its story.
+Only the board can show: card reading time, how the samples sound, torn or flickering lines, and the colours on a real monitor. Sending files needs the owner's OK each time and quiet time agreed with the LeapNext session.
 
-## 6. Risks, biggest first
+## 8. Risks, biggest first
 
-1. **Sampled sound (part 6).** Timing fits on the bench for the picture lines, but nobody has heard it, and the 70 other lines are not written. P2.
-2. **Art.** Seven parts need real pictures made by script. Stills first, and reviews that look.
-3. **Ring palette on a real monitor.** Bench is good; eyes are not in yet. P1.
-4. **Loading time.** Unknown. P4.
-5. **The lab flatters.** Hardware lines are 8 times faster there. Budgets pass on the bench only.
-6. **Part 4 fills 80% of the frame.** Little room for more. P3.
+1. **Taste.** Numbers cannot say "exciting". The film and the owner's word come first.
+2. **TWIST.** Sound and picture on every line, never heard. Q2.
+3. **Little room:** TUNNEL may need up to 96% of its time; THREAD, DOTS and FINALE 82 to 86%. Q3, Q7, Q10.
+4. **Cuts in 6 frames.** Q9.
+5. **Memory is 99% full in the files.** The wheel can shrink.
+6. **Card time is unknown.** About 1.6 MB.
 
-## 7. Questions for the owner
+## 9. Questions for the owner
 
-1. **Is the idea right?** SECOND SUNRISE, one coast from dawn to dusk, 7 parts, under 5 minutes. *Recommended: yes.*
-2. **May we use the board once early,** for a small test of colours, sound and card speed, before the big work starts? You would look and listen. *Recommended: yes; it settles three of the top risks.*
-3. **Is a wait at the start fine?** It loads about 1.6 MB from the card first, perhaps 7 to 16 seconds, with a loading picture. *Recommended: yes; then nothing stops the show.*
-4. **Names in the credits?** *Recommended: you give the exact words; until then it says only "Made for the TS2068 FPGA".*
-5. **Later, not for this demo:** two small hardware changes would help future demos and games: faster hardware lines (the lab is 8 times faster than the board), and a sideways scroll for each line. *Recommended: not now.*
+1. **Is this the right kind of show?** *Recommended: say yes to making the film (B0) only. You judge the rest from that.*
+2. **Keep the name SECOND SUNRISE?** The sun is gone from the scenes. *Recommended: keep it; the files already use it, and the machine is what rises again.*
+3. **May we use the board once early,** to see the line colours, hear a sample and time the card? *Recommended: yes, with the proofs from step A.*
+4. **What should the credits say?** *Until you choose: "Made for the TS2068 FPGA".*
 
 ## Measured in step A (2027-01-01; lab and HDL bench, nothing on the board)
 

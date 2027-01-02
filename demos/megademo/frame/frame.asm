@@ -65,12 +65,14 @@ start:  di
         call seek
 .part:  call preset
         ld a,(curpart)
-        call partentry              ; IX -> db code bank : dw first frame
-        ld l,(ix+1)
-        ld h,(ix+2)
+        call partentry              ; IX -> db code bank, variant : dw first frame
+        ld a,(ix+1)
+        ld (F_VARIANT),a
+        ld l,(ix+2)
+        ld h,(ix+3)
         ld (F_BEGIN),hl
-        ld l,(ix+4)                 ; the next entry's first frame is this one's end
-        ld h,(ix+5)
+        ld l,(ix+6)                 ; the next entry's first frame is this one's end
+        ld h,(ix+7)
         ld (F_END),hl
         ld e,(ix+0)
         ld a,e
@@ -132,14 +134,12 @@ quit:   call quiet
         djnz .s
         jp LOADER_EXIT
 
-; A -> IX = parttab + 3 A
+; A -> IX = parttab + 4 A
 partentry:
         ld l,a
         ld h,0
-        ld e,a
-        ld d,0
         add hl,hl
-        add hl,de
+        add hl,hl
         ld de,parttab
         add hl,de
         push hl
@@ -315,8 +315,8 @@ seek:   push af
         ld (mptr),de
         pop af
         call partentry
-        ld l,(ix+1)
-        ld h,(ix+2)
+        ld l,(ix+2)
+        ld h,(ix+3)
         ld (F_NOW),hl
         SELREG $65
         in a,(DAT)

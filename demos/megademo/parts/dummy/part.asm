@@ -9,6 +9,9 @@
 
 init:   ld a,2
         call FW_MODE
+        ld a,(F_VARIANT)            ; listed a second time: a border of another colour
+        add a,a
+        out ($FE),a
         ld hl,fixed
         ld e,0
         ld bc,16

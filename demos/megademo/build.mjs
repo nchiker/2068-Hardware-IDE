@@ -34,8 +34,8 @@ const sized = (bytes, size, what) => { if (bytes.length > size) throw new Error(
 export function build(showName = 'sunrise', { part = 0, log = () => {} } = {}) {
   const show = SHOWS[showName];
   if (!show) throw new Error('no such build: ' + showName + ' (' + Object.keys(SHOWS).join(', ') + ')');
-  const names = part ? [show.parts[part - 1]] : show.parts;
-  if (!names[0]) throw new Error('no part ' + part);
+  const entries = (part ? [show.parts[part - 1]] : show.parts).map((e) => typeof e === 'string' ? { part: e } : e);
+  if (!entries[0]?.part) throw new Error('no part ' + part);
   const gen = HERE + 'gen/' + showName + (part ? '-' + part : '') + '/';
   rmSync(gen, { recursive: true, force: true }); mkdirSync(gen, { recursive: true });
   const banks = new Map();                                   // bank number -> 8K
@@ -45,8 +45,11 @@ export function build(showName = 'sunrise', { part = 0, log = () => {} } = {}) {
 
   // ---- the parts: their data into banks, their code at $2000
   let dataBank = BANKS.data;
-  const parts = names.map((name, i) => {
-    const spec = PARTS[name], dir = gen + name + '/';
+  const made = new Map();                                    // a part listed twice is made once
+  for (const { part: name } of entries) {
+    if (made.has(name)) continue;
+    const spec = PARTS[name], dir = gen + name + '/', bank = BANKS.code[made.size];
+    if (bank === undefined) throw new Error('more parts than code banks, ' + BANKS.code.length);
     mkdirSync(dir, { recursive: true });
     const inc = { ...equs };
     const given = {};
@@ -59,9 +62,10 @@ export function build(showName = 'sunrise', { part = 0, log = () => {} } = {}) {
     writeFileSync(dir + 'layout.inc', equ(equs));
     spec.include?.(dir);
     const code = assemble(spec.asm, dir, 'part', spec.defines);
-    put(BANKS.code + i, sized(code.bytes, BANK_SIZE, name));
-    return { name, bars: spec.bars, code: BANKS.code + i, sym: code.sym };
-  });
+    put(bank, sized(code.bytes, BANK_SIZE, name));
+    made.set(name, { code: bank, sym: code.sym });
+  }
+  const parts = entries.map(({ part: name, variant = 0, bars = PARTS[name].bars }) => ({ name, variant, bars, ...made.get(name) }));
 
   // ---- the music and the cues, the font
   const tune = pack(parts.map((p) => music.part(p.bars)));
@@ -69,15 +73,15 @@ export function build(showName = 'sunrise', { part = 0, log = () => {} } = {}) {
   for (let at = 0; at < tune.bytes.length; at += BANK_SIZE) put(BANKS.music + at / BANK_SIZE, tune.bytes.subarray(at, at + BANK_SIZE));
   put(BANKS.font, fontBank());
   const showInc = 'NPARTS equ ' + parts.length + '\nparttab:\n'
-    + parts.map((p, i) => '        db ' + p.code + '\n        dw ' + tune.starts[i].frame + '\n').join('')
-    + '        db 0\n        dw ' + tune.end + '\nseektab:\n'
+    + parts.map((p, i) => '        db ' + p.code + ',' + p.variant + '\n        dw ' + tune.starts[i].frame + '\n').join('')
+    + '        db 0,0\n        dw ' + tune.end + '\nseektab:\n'
     + tune.starts.map((s) => '        db ' + (BANKS.music + s.bank) + ',0\n        dw ' + s.at + '\n').join('');
   writeFileSync(gen + 'show.inc', showInc);
   const frame = assemble('frame/frame.asm', gen, 'frame');
   put(BANKS.frame, sized(frame.bytes, 0x1800, 'the framework'));
 
   // ---- filler for the card-reading time
-  for (let n = BANKS.code; show.fill && banks.size < show.fill; n++) if (n !== BANKS.savedPalette - 1 && n !== BANKS.savedPalette && !banks.has(n)) put(n, Uint8Array.from({ length: BANK_SIZE }, (_, i) => (i * 13 + n * 7 + (i >> 8)) & 255));
+  for (let n = BANKS.code[0]; show.fill && banks.size < show.fill; n++) if (n !== BANKS.savedPalette - 1 && n !== BANKS.savedPalette && !banks.has(n)) put(n, Uint8Array.from({ length: BANK_SIZE }, (_, i) => (i * 13 + n * 7 + (i >> 8)) & 255));
 
   // ---- the files
   const order = [...banks.keys()].sort((a, b) => a - b);

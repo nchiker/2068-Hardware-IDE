@@ -8,7 +8,7 @@ import { keysFor, ENTER } from '../../tests/rom-compare/keymap.mjs';
 import { homeRom, exRom } from '../../tests/lib.mjs';
 import { BANK_SIZE, BANKS } from './layout.mjs';
 
-export const VARS = { F_NOW: 0x1C00, F_END: 0x1C02, F_BEGIN: 0x1C04, F_EVENT: 0x1C06, RESULT: 0x1D00 };
+export const VARS = { F_NOW: 0x1C00, F_END: 0x1C02, F_BEGIN: 0x1C04, F_EVENT: 0x1C06, F_VARIANT: 0x1C0A, RESULT: 0x1D00 };
 
 export function boot(made, { speed = 8, noise = true, without = [] } = {}) {
   const rom = new Uint8Array(readFileSync(new URL('../../roms/commands.bin', import.meta.url)));

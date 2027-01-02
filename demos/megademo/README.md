@@ -18,6 +18,7 @@ The `.TAP` files are kept here; the `.DAT` files are made into `gen/<build>/`.
 | `parts.mjs`, `parts/<name>/` | the parts: source, length, data |
 | `frame/` | `loader.asm` (stock RAM: reads the files, and the way back), `frame.asm` (slot 0: the part table, the clock and music, keys, shared routines), `frame.inc` (what a part may call) |
 | `music/` | the placeholder score (step B1 writes the real one) |
-| `lib/` | letters, music stream, PNG, colour and noise helpers of art scripts, AY sample volume tables |
+| `lib/` | the movement figure, letters, music stream, PNG, colour and noise helpers of art scripts, AY sample volume tables |
 
 A part is 8K at `$2000`: `jp init`, `jp frame`, `jp leave`. It calls `FW_TICK` (or `FW_SLICE`) at least once a frame.
+A part may be listed more than once (`layout.mjs`): it reads `F_VARIANT`.

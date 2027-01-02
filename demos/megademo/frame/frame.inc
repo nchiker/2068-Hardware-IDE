@@ -39,6 +39,7 @@ F_BEGIN    equ $1C04            ; (2) this part's first frame
 F_EVENT    equ $1C06            ; bit 0: next part, bit 1: leave the demo
 F_MODE     equ $1C07
 F_DRAWN    equ $1C08            ; the picture drawn on (0 or 1)
+F_VARIANT  equ $1C0A            ; which time this is, for a part listed more than once
 F_VBASE    equ $1C09            ; the video bank at $E0 ($48)
 F_SLOTS    equ $1C10            ; (8) what each slot shows
 RESULT     equ $1D00            ; (256) figures of the proofs, read by verify.mjs and bench.mjs

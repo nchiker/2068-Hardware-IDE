@@ -10,8 +10,9 @@ import { mkdirSync } from 'node:fs';
 import { keysFor, ENTER } from '../../tests/rom-compare/keymap.mjs';
 import { build, HERE } from './build.mjs';
 import { boot, state, checkBasic, VARS } from './lab.mjs';
-import { saveLab } from './lib/png.mjs';
-import { FRAMES_A_BAR } from './layout.mjs';
+import { saveLab, labRgb } from './lib/png.mjs';
+import { RATE, greys, meter, movement } from './lib/motion.mjs';
+import { BANKS } from './layout.mjs';
 import { report } from './report.mjs';
 
 const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf(n); return i < 0 ? d : args[i + 1]; };
@@ -52,16 +53,47 @@ console.log('ENTER to the show: ' + ((t.frames - entered) / 60.11).toFixed(2) + 
 for (const [n, bytes] of made.banks) {
   if (n === 8) continue;                                                  // the framework has its variables in it by now
   const ram = t.mem().ram.subarray(n * 8192, (n + 1) * 8192);
-  if (showName === 'loadtime' || !(n >= 36)) check(Buffer.from(ram).equals(Buffer.from(bytes)), 'bank ' + n + ' differs from the file');
+  if (showName === 'loadtime' || n < BANKS.data) check(Buffer.from(ram).equals(Buffer.from(bytes)), 'bank ' + n + ' differs from the file');
 }
 
 const starts = [...made.starts.map((s) => s.frame), made.end];
+// One round of the show from a clean start, every part: its movement figure, and the video frames from the moment a
+// part's time is up to the first picture of the next one that is not one plain colour.
+function movements() {
+  const m = boot(made);
+  start(m);
+  const plain = (rgb) => {
+    const first = 3 * (640 * 240 + 320);
+    for (let y = 60; y < 420; y += 3) for (let x = 70; x < 570; x += 3) { const at = 3 * (640 * y + x); if (rgb[at] !== rgb[first] || rgb[at + 1] !== rgb[first + 1] || rgb[at + 2] !== rgb[first + 2]) return false; }
+    return true;
+  };
+  const seen = made.parts.map(() => ({ measure: meter(), frames: 0, sampled: 0, cut: null }));
+  let timeUp = null;                                                          // frames since the last part's time was up
+  for (let n = 0, i = 0; m.inShow() && n < 100000; n++) {
+    m.run(1);
+    const at = made.starts.findIndex((s) => s.frame === m.word(VARS.F_BEGIN));
+    if (at < i) break;                                                        // round again: done
+    i = at;
+    const rgb = labRgb(m.m), p = seen[i], before = made.starts[i].frame > m.now() || m.now() >= starts[i + 1];
+    if (timeUp !== null) timeUp++;
+    if (timeUp === null && m.now() >= starts[i + 1]) timeUp = 0;
+    if (p.cut === null && i && !before && !plain(rgb)) { p.cut = timeUp ?? 0; timeUp = null; }
+    if (!before && (!i || p.cut !== null) && p.frames++ >= p.sampled * 60.11 / RATE) { p.sampled++; p.measure.add(greys(rgb)); }
+  }
+  made.parts.forEach((part, i) => {
+    console.log(label + ' part ' + (i + 1) + ' ' + part.name + ' (variant ' + part.variant + '): ' + movement(seen[i].measure.result()) + (i ? '; cut to first picture ' + seen[i].cut + ' frames' : ''));
+    check(seen[i].frames > 0, part.name + ': never ran');
+  });
+}
+
 if (showName === 'sunrise') {
   until(t, starts[0] + 60); shot(t, label + '-part1');
   until(t, starts[1] - 2); check(t.now() < starts[1], 'part 1 clock');
   until(t, starts[1] + 60); shot(t, label + '-part2');
   check(t.word(VARS.F_BEGIN) === starts[1], 'part 2 did not start on its bar: ' + t.word(VARS.F_BEGIN));
-  until(t, starts[1] + 120);
+  until(t, starts[2] + 60); shot(t, label + '-part3');
+  check(t.word(VARS.F_BEGIN) === starts[2] && t.frameworkByte(VARS.F_VARIANT) === 1 && made.parts[2].code === made.parts[0].code, 'the part listed twice: begin ' + t.word(VARS.F_BEGIN) + ' variant ' + t.frameworkByte(VARS.F_VARIANT));
+  until(t, starts[2] + 80);
   // round the end to part 1
   let n = 0; while (t.word(VARS.F_BEGIN) !== 0 && n++ < 600) t.run(1);
   check(t.word(VARS.F_BEGIN) === 0 && t.now() < 100, 'the show did not go round: begin ' + t.word(VARS.F_BEGIN) + ' now ' + t.now());
@@ -96,5 +128,6 @@ if (showName === 'sunrise') {
   check(!t.inShow(), 'Q did not leave');
   checkBasic(t, before, check, 'Q');
 }
+if (showName !== 'loadtime') movements();
 console.log(failed ? failed + ' checks failed' : 'all checks passed');
 process.exitCode = failed ? 1 : 0;
