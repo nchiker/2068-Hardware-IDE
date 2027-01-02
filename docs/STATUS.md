@@ -1,5 +1,6 @@
 # Status
 
+- **2068 Leap SOLIDS and shared 3D (2027-01-02; lab and HDL bench, not on the board):** three lit solids, then a spiked star with two gems, 60 pictures a second with no frame missed; bench 190 lines (three solids) and 212 (star), of 262: inside proof Q1's 215, over the scene budget of 175.
 - **The demo is named 2068 Leap (owner, 2027-01-02), and the mock-up film and scene list are approved.** `LOAD "c:leap"` reads `LEAP1.DAT`; the film is `film/out/leap-mockup.mp4`.
 - **Megademo framework, fixes from Opus review 1 (2027-01-02; lab and HDL bench, not on the board):** captions cut at the screen's width and too long ones refused; Q while loading no longer leaves the file open (tested with the real storage program, `test-storage.mjs`); the loader refuses a speed ceiling under 8x; one-part builds; `verify.mjs` and `bench.mjs` fail on declared figures; `FW_BLANK` and `FW_CLEARHID`; part rules in `frame.inc`.
 - **2068 Leap step B0, the mock-up film (2027-01-01; drawn on a PC, not the board):** `node demos/megademo/film/film.mjs` makes all 13 scenes at full length (3:44) with rough music; lowest movement figure 9.9% (DOTS), whole film 25.4%. No scene code yet; the owner watches it first. CPU budgets are not proven by it.
