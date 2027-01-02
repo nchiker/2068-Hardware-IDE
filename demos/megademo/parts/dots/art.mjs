@@ -1,9 +1,12 @@
 // DOTS (plan scene 6): the data. 512 dots in 3D: the shapes, the perspective table, the moving background's colours and,
 // for every frame of the scene, the turn, the swell, the morph and the scatter, so the Z80 does no trigonometry.
 "use strict";
-import { BEAT } from '../../film/music.mjs';
+import { events, beats } from '../../music/score.mjs';
 import { mix, rnd, smooth } from '../../film/screen.mjs';
 
+const BEAT = 24, { kicks, snares } = beats(events('DOTS'));
+// frames since the last of a list of beats
+const since = (list, f) => { let at = -1e9; for (const x of list) { if (x > f) break; at = x; } return f - at; };
 const N = 512, LEN = 1152, SEG = 192, BANK = 8192;
 export const CY = 80, CX = 128;
 const byte = (v) => { const b = Math.round(v); if (b < -128 || b > 127) throw new Error('dots: ' + v + ' is not a signed byte'); return b & 255; };
@@ -76,8 +79,8 @@ export function grad() {
 // ---- a frame of the scene, 16 bytes: cos b, sin b, cos a, sin a (8.8), from, to, weight of `to` (0-256), x centre,
 // what moves (bit 0 morph, bit 1 wave), the beat's frame, out (all dots white)
 export function frameRec(f) {
-  const t = f / 60, n = Math.min(5, Math.floor(f / SEG)), t1 = f % SEG, beat = f % BEAT;
-  const kick = Math.max(0, 1 - beat / 10) ** 2, sn = (f + BEAT) % (2 * BEAT);
+  const t = f / 60, n = Math.min(5, Math.floor(f / SEG)), t1 = f % SEG, beat = Math.min(23, since(kicks, f));
+  const kick = Math.max(0, 1 - beat / 10) ** 2, sn = since(snares, f);
   const out = f - (LEN - BEAT), word_ = n === 5;
   let from = n ? n - 1 : 7, to = n, w = 256, moves = 0;
   if (t1 < 48) { w = Math.round(256 * smooth(t1 / 40)); moves = 1; }
