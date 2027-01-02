@@ -223,6 +223,9 @@ mstep:  ld a,(mleft)
         add a,(hl)
         ld (hl),a
         call keys
+        ld a,1                      ; that is enough for one piece
+        or a
+        ret
 .pend:  ld a,(mpend)
         or a
         ret z

@@ -16,4 +16,9 @@ const ring = ({ t, shot, until, at, name, check }) => {
   console.log(name + ': ring frames ' + t.result(4) + ', lines the ring was late for ' + t.result(0) + ', colours in the picture ' + p1.distinct());
   check(t.result(0) === 0 && t.result(4) > 30, name + ': ring');
 };
-const PARTS = { p1: ring, p1b: ring };
+const p2 = ({ t, shot, until, at, name, check }) => {
+  until(t, at + 100); shot(t, name);
+  console.log(name + ': frames ' + t.result(4) + ', lines come to late ' + t.result(0));
+  check(t.result(0) === 0 && t.result(4) > 30, name + ': the sample loop');
+};
+const PARTS = { p1: ring, p1b: ring, p2 };
