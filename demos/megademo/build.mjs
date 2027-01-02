@@ -16,7 +16,7 @@ import { basicTape } from '../basic-tape.mjs';
 import { BANK_SIZE, BANKS, FILE_BANKS, FILES_MOST, FRAMES_A_BAR, SHOWS, NAME } from './layout.mjs';
 import { fontBank } from './lib/font.mjs';
 import { pack } from './lib/stream.mjs';
-import * as music from './music/placeholder.mjs';
+import * as music from './music/score.mjs';
 import { hasPart, partSpec } from './parts.mjs';
 
 export const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -107,7 +107,7 @@ export function build(showName = 'leap', { part = 0, log = () => {} } = {}) {
   const parts = entries.map(({ part: name, variant = 0, bars = made.get(name).spec.bars }, i) => ({ name, variant, bars, index: part || i + 1, ...made.get(name) }));
 
   // ---- the music and the cues, the font
-  const scores = parts.map((p) => music.part(p.bars));
+  const scores = parts.map((p) => music.part(p.bars, { name: p.name, variant: p.variant }));
   parts.forEach((p, i) => scores[i].forEach((regs, frame) => {
     if (regs.length > MUSIC_MOST) throw new Error('the score writes ' + regs.length + ' registers in frame ' + frame + ' of ' + p.name + ', at most ' + MUSIC_MOST);
     if (p.spec.samples && regs.some(([r]) => r >= 0x87 && r <= 0x8A)) throw new Error('the score writes the second AY\'s volumes or mixer in frame ' + frame + ' of ' + p.name + ', which plays samples there');

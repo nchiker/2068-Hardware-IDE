@@ -32,7 +32,7 @@ The `.TAP` files are kept here; the `.DAT` files are made into `gen/<build>/`.
 | `layout.mjs` | the one list of banks and builds |
 | `parts.mjs`, `parts/<name>/` | the parts: source, length, mode, data, the figures they are held to (`checks.mjs`) |
 | `frame/` | `loader.asm` (stock RAM: reads the files, and the way back), `frame.asm` (slot 0: the part table, the clock and music, keys, shared routines), `frame.inc` (what a part may call) |
-| `music/` | the placeholder score (step B1 writes the real one) |
+| `music/` | the score (`score.mjs`), TWIST's samples, the cues |
 | `lib/` | the movement figure, letters, music stream, PNG, colour and noise helpers of art scripts, AY sample volume tables |
 
 A part is 8K at `$2000`: `jp init`, `jp frame`, `jp leave`. It calls `FW_TICK` (or `FW_SLICE`) at least once a frame.
