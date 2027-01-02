@@ -1,16 +1,15 @@
-// The beat for B3's scenes (ROAD, TWIST, POUR, WAVES), baked into their per-frame tables. Taken from the film's rough
-// score; when the real score's cues exist, only this file changes.
+// The beat for B3's scenes (ROAD, TWIST, POUR, WAVES), from the score (music/score.mjs), baked into their per-frame
+// tables.
 "use strict";
-import { score, SECTIONS, pulse } from '../../film/music.mjs';
+import { events, beats } from '../../music/score.mjs';
 
-let sc = null;
+// how hard the last beat of a list still rings at frame f: 1 on the beat, falling to 0
+const pulse = (list, f, decay = 8) => { let at = null; for (const x of list) { if (x > f) break; at = x; } return at === null ? 0 : Math.exp(-(f - at) / decay); };
 export function cues(name) {
-  sc ??= score();
-  const s = SECTIONS.find((x) => x.name === name);
+  const b = beats(events(name));
   return {
-    start: s.start, frames: s.frames, sc,
-    kick: (f) => pulse(sc.kicks, s.start + f),
-    snares: (f) => sc.snares.filter((x) => x >= s.start && x <= s.start + f).length,
+    kick: (f) => pulse(b.kicks, f),
+    snares: (f) => b.snares.filter((x) => x <= f).length,
   };
 }
 export const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
