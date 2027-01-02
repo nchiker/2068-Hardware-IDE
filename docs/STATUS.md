@@ -1,5 +1,6 @@
 # Status
 
+- **New public FPGA download (2027-01-01, the owner's request):** card zip from `64ad909` (`71ce9037…`; only `ROMS/LEAPNEXT/BANKS.BIN` differs from the last zip, LeapNext `f695c51`). Bitstream and Pico file unchanged. Not tried: this LeapNext on the board, the zip on a fresh card, anything on a Pi 400.
 - **New public FPGA download (2026-12-31, the owner's request):** bitstream `menureg-release.fs` (`d2a30dd6…`, source `c947660`), card zip from `1f6676b` (`33e3b04f…`; only `ROMS/CLASSICX/BANKS.BIN` differs from the last zip, so LeapNext is the same `6391bcb1effc` and no app files), Pico file the mouse firmware (`633738b2…`, source `aacba4c`). Not tried: the zip on a fresh card, LeapNext with this bitstream, anything on a Pi 400. `manual/leapnext.html` still out of date.
 
 - **`*menu` in Classic + `*` commands (2026-12-31; lab; on the card since 2026-12-31, passed on the board (the owner: "that worked")):** back to the board menu through `$0A` (J on a machine without it; first named `*exit`, renamed to match LeapNext's MENU). `roms/commands.bin` rebuilt; sent to `ROMS/CLASSICX/BANKS.BIN` with `fpga-send`, written and checked; not tried on a Pi 400. Passed: `menu-cmd`, `commands-bin`, `speed-cmd`, `commands`, `commands-more`. Other units that use the command ROM: stale, not rerun.
