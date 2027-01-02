@@ -450,6 +450,9 @@ setmode:
         REG $41,c
         ld b,0                      ; the record clear: 3,072 clocks
 .d:     djnz .d
+        xor a                       ; the shown picture still holds what was in memory: colour 0 over it
+        ld (cfill+1),a
+        call clear0
         jp hidden
 
 ; draw on picture 1, the one not shown (after a mode write or at a part's start)
@@ -487,7 +490,14 @@ dmago:  ld a,$F2
 ; A = colour byte. Both pictures of F_MODE.
 clearpics:
         ld (cfill+1),a
-        ld a,(F_MODE)
+        call clear0
+        ret z
+        ld a,3
+        ld (cfill+7),a              ; picture 1 at $30000
+        ld hl,cfill
+        jp dmago
+; picture 0 filled with cfill's byte. Z (nothing done) in mode 0
+clear0: ld a,(F_MODE)
         or a
         ret z
         ld l,a
@@ -503,10 +513,8 @@ clearpics:
         ld (cfill+7),a              ; picture 0
         ld hl,cfill
         call dmago
-        ld a,3
-        ld (cfill+7),a              ; picture 1 at $30000
-        ld hl,cfill
-        jp dmago
+        or 1                        ; NZ
+        ret
 piclen: dw 96,192,192,384,384,768   ; modes 1-6, in 256s
 cfill:  db 4,0,0,0, 2,0,0,0, 0,0,0, 0
 

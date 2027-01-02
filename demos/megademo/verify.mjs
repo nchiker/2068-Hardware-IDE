@@ -35,7 +35,7 @@ const shot = (t, name) => { t.run(2, true); saveLab(t.m, shots + '/' + name + '.
 
 const t = boot(made);
 const before = state(t);
-let loadShown = false;
+let loadShown = false, timeShown = false;
 for (const keys of keysFor('{LOAD} "c:' + made.show.tap.toLowerCase() + '"')) t.chord(keys);
 t.hold(ENTER); t.run(4); t.release();
 const entered = t.frames;
@@ -43,7 +43,7 @@ while (!t.inShow() && t.frames - entered < 6000) {
   t.run(1);
   // the loading screen, once some of the horizon is drawn; in a timing build also the time it says
   if (!loadShown && t.ram[0x4C80 + 8] === 0xFF) { shot(t, label + '-loading'); loadShown = true; }
-  if (made.show.showtime && t.ram[0x5004] && t.frames % 30 === 0) shot(t, label + '-loadtime');
+  if (made.show.showtime && !timeShown && !t.inShow() && [0, 1, 2, 3].some((i) => t.ram[0x5304 + i])) { t.run(20); shot(t, label + '-loadtime'); timeShown = true; }
 }
 check(t.inShow(), 'the show did not start; pc ' + t.m.cpu.state.pc.toString(16));
 console.log('ENTER to the show: ' + ((t.frames - entered) / 60.11).toFixed(2) + ' s in the lab (the card\'s speed is invented there)');

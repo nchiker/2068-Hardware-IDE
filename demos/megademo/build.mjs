@@ -39,7 +39,7 @@ export function build(showName = 'sunrise', { part = 0, log = () => {} } = {}) {
   const gen = HERE + 'gen/' + showName + (part ? '-' + part : '') + '/';
   rmSync(gen, { recursive: true, force: true }); mkdirSync(gen, { recursive: true });
   const banks = new Map();                                   // bank number -> 8K
-  const put = (n, bytes) => { if (banks.has(n)) throw new Error('bank ' + n + ' used twice'); const b = new Uint8Array(BANK_SIZE); b.set(bytes); banks.set(n, b); };
+  const put = (n, bytes) => { if (n > BANKS.last) throw new Error('bank ' + n + ' is past the last, ' + BANKS.last); if (banks.has(n)) throw new Error('bank ' + n + ' used twice'); const b = new Uint8Array(BANK_SIZE); b.set(bytes); banks.set(n, b); };
   const equs = { B_FRAME: BANKS.frame, B_MUSIC: BANKS.music, B_SAVEPAL: BANKS.savedPalette, B_FONT: BANKS.font };
   writeFileSync(gen + 'layout.inc', equ(equs));
 
@@ -77,7 +77,7 @@ export function build(showName = 'sunrise', { part = 0, log = () => {} } = {}) {
   put(BANKS.frame, sized(frame.bytes, 0x1800, 'the framework'));
 
   // ---- filler for the card-reading time
-  for (let n = dataBank; show.fill && banks.size < show.fill; n++) if (!banks.has(n)) put(n, Uint8Array.from({ length: BANK_SIZE }, (_, i) => (i * 13 + n * 7 + (i >> 8)) & 255));
+  for (let n = BANKS.code; show.fill && banks.size < show.fill; n++) if (n !== BANKS.savedPalette - 1 && n !== BANKS.savedPalette && !banks.has(n)) put(n, Uint8Array.from({ length: BANK_SIZE }, (_, i) => (i * 13 + n * 7 + (i >> 8)) & 255));
 
   // ---- the files
   const order = [...banks.keys()].sort((a, b) => a - b);

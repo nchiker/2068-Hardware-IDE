@@ -26,7 +26,7 @@ FW_MAP     equ $0012            ; A = slot 2-7, E = bank ($FF stock, $E0-$E5 vid
 FW_FADE    equ $0015            ; the whole palette down to black, about 16 frames
 FW_CAPTION equ $0018            ; HL = text ended by 0, A = pictures (1 the shown one, 2 the drawn one, 3 both), E = ink, D = paper
 FW_SPRITESOFF equ $001B         ; no sprites, blank records
-FW_MODE    equ $001E            ; A = mode 0-6; waits for the record clear. Both pictures' numbers back to 0
+FW_MODE    equ $001E            ; A = mode 0-6; waits for the record clear; fills the shown picture with colour 0, draw on the other. Changes BC, DE, HL
 FW_CLEAR   equ $0021            ; A = colour byte: fill both pictures of the present mode
 FW_WAITFR  equ $0024            ; wait for the next video frame, ticking
 FW_RING    equ $0027            ; HL = 11,520 bytes of colours, mapped: one frame of palette-by-line (lines 38-229)

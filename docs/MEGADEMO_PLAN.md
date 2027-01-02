@@ -422,3 +422,21 @@ To spend less: run B2, B3 and B4 one after another with one builder, or drop par
 3. **Is a wait at the start fine?** It loads about 1.6 MB from the card first, perhaps 7 to 16 seconds, with a loading picture. *Recommended: yes; then nothing stops the show.*
 4. **Names in the credits?** *Recommended: you give the exact words; until then it says only "Made for the TS2068 FPGA".*
 5. **Later, not for this demo:** two small hardware changes would help future demos and games: faster hardware lines (the lab is 8 times faster than the board), and a sideways scroll for each line. *Recommended: not now.*
+
+## Measured in step A (2027-01-01; lab and HDL bench, nothing on the board)
+
+Step A was cut short when the owner asked for parts with more movement and shapes: the proofs below were already written,
+P4 is the loader's own timing, and no more were made. The framework runs with interrupts off (no interrupt handler).
+A line is 1,792 T-states at 8x; a frame is 262 lines.
+
+| Proof (`demos/megademo`) | Plan | HDL bench, measured |
+|---|---|---|
+| P1, new colours every line, mode 6 and mode 4 | 0 late lines, same picture as the lab | 0 lines late; picture 100% the lab's; 20 colours a line; 2,539 colours in the picture (the plan guessed about 3,800); the ring's tightest line had 10 idle polls left (about 0.17 of a line) |
+| P1, border write | find where `$66` changes | `$66` steps a few dots before the line starts; a write from a tight poll (about 30 T a turn) is clean; from `FW_LINE` it shows up to about 35 dots late |
+| P2, a sample step on all 262 lines, ribbon and music | no line over | 0 late (after the framework's new-frame music piece was split in two; before, about 1 a frame); steps average 1,791.98 T apart, 1,579 to 1,835; tightest line had 2 idle polls left (very little) |
+| P3, 64 new shapes, 176 DMA rows, records every frame | 60 a second | 60 a second, none missed; 184 of 262 lines (lab 176) |
+| P4, four files of 416K read and checked | right in the lab; time on the board | right in the lab; **the time can only be measured on the board** |
+| P5, landscape 128 x 48 steps, 128 x 88 | 3 frames (786 lines) or less; estimate 537 | 607 lines (lab 542), so 3 frames a picture, about 20 a second |
+
+Only the board can show: the card's read time, what the sample sounds like (jitter of about 0.1 of a line), flicker or
+torn lines in the colour changes on the monitor, and how the colours look.
