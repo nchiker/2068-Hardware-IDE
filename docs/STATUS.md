@@ -1,5 +1,6 @@
 # Status
 
+- **SECOND SUNRISE step A, P3 new shapes every frame (2027-01-01; not on the board):** 64 new 16 x 16 shapes and 176 DMA rows at 60 pictures a second on the HDL bench, 184 of 262 lines.
 - **SECOND SUNRISE step A, P2 sample a line (2027-01-01; not on the board, not heard):** 262 sound steps a frame with the ribbon and music player, 0 late lines on the HDL bench (after the music piece was split in two).
 - **SECOND SUNRISE step A, P1 palette ring (2027-01-01; not on the board):** modes 6 and 4, 20 colours a line, sprites, border: HDL bench picture identical to the lab's, 0 late lines; figures in `docs/MEGADEMO_PLAN.md`.
 - **SECOND SUNRISE step A, framework and loader (2027-01-01; lab and HDL bench, not on the board, not tried on a Pi 400):** `demos/megademo` (`docs/MEGADEMO_PLAN.md`): `LOAD "c:sunrise"`, two dummy parts change on the bar, a key skips, Q/Esc return to BASIC; `verify.mjs` passed.

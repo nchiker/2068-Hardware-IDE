@@ -39,7 +39,15 @@ caption:
         inc hl
         inc b
         jr .len
-.lend:  ld a,b
+.lend:  ld a,(F_MODE)               ; a line too long is cut: 32 letters in modes 1-2, 64 above
+        cp 3
+        ld a,32
+        jr c,.most
+        ld a,64
+.most:  cp b
+        jr nc,.fits
+        ld b,a
+.fits:  ld a,b
         ld (cap_len),a
         ld a,(cap_which)
         bit 0,a

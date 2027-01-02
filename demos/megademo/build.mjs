@@ -49,8 +49,10 @@ export function build(showName = 'sunrise', { part = 0, log = () => {} } = {}) {
     const spec = PARTS[name], dir = gen + name + '/';
     mkdirSync(dir, { recursive: true });
     const inc = { ...equs };
-    for (const [label, bytes] of Object.entries(spec.data?.() ?? {})) {
-      inc['BANK_' + label] = dataBank;
+    const given = {};
+    for (const [label, block] of Object.entries(spec.data?.() ?? {})) {
+      const bytes = typeof block === 'function' ? block(given) : block;       // one that needs an earlier block's bank
+      inc['BANK_' + label] = given[label] = dataBank;
       for (let at = 0; at < bytes.length; at += BANK_SIZE) put(dataBank++, bytes.subarray(at, at + BANK_SIZE));
     }
     writeFileSync(dir + 'data.inc', equ(inc));
@@ -97,7 +99,7 @@ export function build(showName = 'sunrise', { part = 0, log = () => {} } = {}) {
   const kb = Math.round(dats.reduce((a, d) => a + d.bytes.length, 0) / 1024);
   writeFileSync(gen + 'loadlist.inc', equ({ FILES: dats.length, KB: kb, SHOWTIME: show.showtime ? 1 : 0, DIGIT: show.prefix.length }));
   const barlen = order.map((_, i) => Math.ceil((i + 1) * 32 / order.length));
-  writeFileSync(gen + 'loaddata.inc', 'datname: db "' + show.prefix + '1.DAT",0\nbadname: db "' + show.prefix + '1.DAT",0\nbarlen: db ' + barlen.join(',') + '\n');
+  writeFileSync(gen + 'loaddata.inc', 'datname: db "' + show.prefix + '1.DAT",0\nbadname: db "' + show.prefix + '1.DAT",0\nbarlen:\n' + Array.from({ length: Math.ceil(barlen.length / 32) }, (_, i) => '        db ' + barlen.slice(32 * i, 32 * i + 32).join(',') + '\n').join(''));
   const loader = assemble('frame/loader.asm', gen, 'loader');
   const tap = basicTape(show.tap.toLowerCase().slice(0, 10), [[10, 'CLEAR 32767: LOAD ""CODE : RANDOMIZE USR 32768: CLEAR 65367']], loader.bytes, ORG_LOADER);
   const tapName = show.tap + '.TAP';

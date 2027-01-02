@@ -21,4 +21,10 @@ const p2 = ({ t, shot, until, at, name, check }) => {
   console.log(name + ': frames ' + t.result(4) + ', lines come to late ' + t.result(0));
   check(t.result(0) === 0 && t.result(4) > 30, name + ': the sample loop');
 };
-const PARTS = { p1: ring, p1b: ring, p2 };
+const p3 = ({ t, shot, until, at, name, check }) => {
+  until(t, at + 60); shot(t, name);
+  until(t, at + 101); shot(t, name + '-b');
+  console.log(name + ': pictures ' + t.result(4) + ', frames missed ' + t.result(2) + ', most lines used ' + t.result(0) + ' of 262');
+  check(t.result(2) === 0 && t.result(4) > 30, name + ': 60 pictures a second');
+};
+const PARTS = { p1: ring, p1b: ring, p2, p3 };
