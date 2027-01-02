@@ -24,7 +24,7 @@ FW_LINE    equ $000C            ; HL = line 0-261: wait until the beam is at its
 FW_DMA     equ $000F            ; HL = 12 bytes (demos/dma.inc). Ticks between goes. Carry: refused
 FW_MAP     equ $0012            ; A = slot 2-7, E = bank ($FF stock, $E0-$E5 video). Keeps BC, DE, HL
 FW_FADE    equ $0015            ; the whole palette down to black, about 16 frames
-FW_CAPTION equ $0018            ; HL = text ended by 0, A = pictures (1 shown first, 2 the other, 3 both), E = ink, D = paper
+FW_CAPTION equ $0018            ; HL = text ended by 0, A = pictures (1 the shown one, 2 the drawn one, 3 both), E = ink, D = paper
 FW_SPRITESOFF equ $001B         ; no sprites, blank records
 FW_MODE    equ $001E            ; A = mode 0-6; waits for the record clear. Both pictures' numbers back to 0
 FW_CLEAR   equ $0021            ; A = colour byte: fill both pictures of the present mode

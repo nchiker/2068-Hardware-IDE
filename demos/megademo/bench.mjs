@@ -26,7 +26,7 @@ function patched() {
   const rep = (a, b) => { if (s.split(a).length !== 2) throw new Error('bench source (megademo): ' + a.slice(0, 60) + ' not found once'); s = s.replace(a, () => b); };
   rep('#include "Vmachine.h"\n', '#include "Vmachine.h"\n#include "Vmachine___024root.h"\n');
   rep('static std::string scDump, scFrame;', `static std::string mdAdded, mdDumpFile, mdRgbFile; static FILE* mdIo = nullptr; static FILE* mdRgb = nullptr; static long mdRows = 0, mdDumpAt = 0, mdDumpLen = 0, mdEvery = 25, mdFirst = 0;
-static std::vector<u8> mdA(640 * 240 * 3, 0), mdB(640 * 240 * 3, 0), mdPrevIdx(640, 0), mdPrevStock(640, 1); static int mdSel = 0, mdIoWas = 0; static uint32_t mdFrame = 0; static int mdLastLine = -1;
+static std::vector<u8> mdA(640 * 480 * 3, 0), mdB(640 * 480 * 3, 0), mdPrevIdx(1280, 0), mdPrevStock(1280, 1); static int mdSel = 0, mdIoWas = 0; static uint32_t mdFrame = 0; static int mdLastLine = -1;
 static void md_watch();
 static std::string scDump, scFrame;`);
   rep('  scClk++;\n', '  scClk++;\n  md_watch();\n');
@@ -44,6 +44,10 @@ static void md_watch() {
     else if (mdIo && ((port == 0x2F && (mdSel == 0x88 || mdSel == 0x08)) || port == 0xFE)) fprintf(mdIo, "%ld %d %d %d %d\\n", scClk, port == 0xFE ? 0xFE : mdSel, v, (int)top->so_line, (int)top->so_col);
   }
   mdIoWas = io;
+  // reads of $66 (the line): the first read that gives a new number, with where the beam was when it ended
+  static int rd = 0, rdv = 0, last66 = -1;
+  if ((pins & 8) && (pins & 1) && (top->dbg_a & 255) == 0x2F && mdSel == 0x66) { rd = 1; rdv = top->dbg_di; }
+  else if (rd) { rd = 0; if (rdv != last66) { last66 = rdv; if (mdIo) fprintf(mdIo, "%ld %d %d %d %d\\n", scClk, 0x66, rdv, (int)top->so_line, (int)top->so_col); } }
   if (!mdRgb || !top->so_valid) return;
   const int l = top->so_line, c = top->so_col;
   if (l == 16 && mdLastLine != 16) {
@@ -51,12 +55,15 @@ static void md_watch() {
     mdFrame++;
   }
   mdLastLine = l;
-  if (c < 64 || c >= 704 || (top->so_two && top->so_sub)) return;
-  const int x = c - 64;
+  if (c < 64 || c >= 704) return;
+  const int x = c - 64, two = top->so_two, sub = two ? top->so_sub : 0;
   // A: the palette as it is when the pixel leaves the SCLD 2. B: one line later, as the board's line doubler looks it up.
-  if (l >= 16 && l < 256) md_put(mdA, (size_t)(l - 16) * 640 + x, top->so_idx, top->so_stock);
-  if (l >= 17 && l <= 256) md_put(mdB, (size_t)(l - 17) * 640 + x, mdPrevIdx[x], mdPrevStock[x]);
-  mdPrevIdx[x] = top->so_idx; mdPrevStock[x] = top->so_stock;
+  for (int r = sub; r <= (two ? sub : 1); r++) {
+    const size_t at = (size_t)x + 640 * r;
+    if (l >= 16 && l < 256) md_put(mdA, (size_t)(l - 16) * 1280 + at, top->so_idx, top->so_stock);
+    if (l >= 17 && l <= 256) md_put(mdB, (size_t)(l - 17) * 1280 + at, mdPrevIdx[at], mdPrevStock[at]);
+    mdPrevIdx[at] = top->so_idx; mdPrevStock[at] = top->so_stock;
+  }
 }
 static void ev() {`);
   rep('    else if (a == "--sc-fill")', `    else if (a == "--md-added" && i + 1 < argc) { mdAdded = argv[++i]; }
@@ -129,7 +136,7 @@ export async function run(exe, made, { part = 1, frames = 60, every = 25, first 
   const t0 = Date.now();
   const out = await new Promise((resolve, reject) => execFile(exe, args, { cwd: ROOT, maxBuffer: 1 << 26 }, (e, so, se) => (e ? reject(new Error('bench: ' + so.slice(-2000) + se.slice(-2000))) : resolve(so))));
   const num = (re) => { const m = re.exec(out); return m ? +m[1] : NaN; };
-  const FRAME = 640 * 240 * 3, rgb = readFileSync(dir + 'rgb'), pictures = [];
+  const FRAME = 640 * 480 * 3, rgb = readFileSync(dir + 'rgb'), pictures = [];
   for (let at = 0; at + 4 + 2 * FRAME <= rgb.length; at += 4 + 2 * FRAME) pictures.push({ frame: rgb.readUInt32LE(at), lab: rgb.subarray(at + 4, at + 4 + FRAME), board: rgb.subarray(at + 4 + FRAME, at + 4 + 2 * FRAME) });
   const io = readFileSync(dir + 'io.txt', 'utf8').split('\n').filter(Boolean).map((l) => l.split(' ').map(Number));
   const bank = readFileSync(dir + 'bank');
@@ -137,20 +144,37 @@ export async function run(exe, made, { part = 1, frames = 60, every = 25, first 
   return { out, dir, secs: (Date.now() - t0) / 1000, late: num(/SCLD late (\d+)/), mvLate: num(/MVFLAGS late (\d+)/), mvBad: num(/MVFLAGS late \d+ bad (\d+)/), unfinished: num(/SCSPR unfinished (\d+)/), pictures, io, bank,
     word: (at) => bank.readUInt16LE(at), result: (at) => bank.readUInt16LE(0x1D00 + at) };
 }
-export function savePicture(rgb240, path) {               // 640 x 240, shown as 640 x 480
-  const out = new Uint8Array(640 * 480 * 3);
-  for (let y = 0; y < 480; y++) out.set(rgb240.subarray((y >> 1) * 1920, ((y >> 1) + 1) * 1920), y * 1920);
-  writeRgb(path, out, 640, 480);
+export const savePicture = (rgb, path) => writeRgb(path, rgb, 640, 480);
+
+// how much of the picture area (and of the whole frame) is the same in two 640 x 480 pictures, in percent
+export function same(a, b) {
+  let inside = 0, all = 0;
+  for (let y = 0; y < 480; y++) for (let x = 0; x < 640; x++) {
+    const at = 3 * (640 * y + x), eq = [0, 1, 2].every((i) => Math.abs(a[at + i] - b[at + i]) < 9);
+    if (eq) { all++; if (x >= 64 && x < 576 && y >= 48 && y < 432) inside++; }
+  }
+  return { picture: 100 * inside / (512 * 384), frame: 100 * all / (640 * 480) };
 }
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
   const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf(n); return i < 0 ? d : args[i + 1]; };
-  const showName = opt('--show', 'sunrise'), part = +opt('--part', 1), frames = +opt('--frames', 60);
+  const showName = opt('--show', 'sunrise'), parts = String(opt('--part', 1)).split(',').map(Number), frames = +opt('--frames', 60);
   const made = build(showName, { log: console.log });
   const exe = await buildMdBench(console.log);
-  const r = await run(exe, made, { part, frames, every: +opt('--every', 25), first: +opt('--first', 1) });
-  console.log(r.out.split('\n').filter((l) => !/^SCRUN/.test(l)).join('\n'));
   mkdirSync(HERE + 'shots', { recursive: true });
-  r.pictures.forEach((pic) => savePicture(pic.board, HERE + 'shots/bench-' + showName + '-' + part + '-f' + pic.frame + '.png'));
-  console.log(showName + ' part ' + part + ': ' + frames + ' frames in ' + r.secs.toFixed(0) + ' s, late ' + r.late + ', io writes ' + r.io.length + ', F_NOW ' + r.word(0x1C00));
+  await Promise.all(parts.map(async (part) => {                      // one run a part, side by side
+    const r = await run(exe, made, { part, frames, every: +opt('--every', 25), first: +opt('--first', 1) });
+    const name = showName + '-' + made.parts[part - 1].name, lines = [];
+    for (const pic of r.pictures) {
+      savePicture(pic.board, HERE + 'shots/bench-' + name + '-f' + pic.frame + '.png');
+      let lab = null;
+      try { lab = readFileSync(HERE + 'shots/' + name + '.rgb'); } catch { /* verify.mjs has not run */ }
+      if (lab) {
+        const a = same(lab, pic.board), b = same(lab, pic.lab);
+        lines.push('  frame ' + pic.frame + ' against the lab: as the board shows it ' + a.picture.toFixed(2) + '% of the picture; palette taken at the SCLD 2 ' + b.picture.toFixed(2) + '%');
+      }
+    }
+    console.log(name + ': ' + frames + ' frames in ' + r.secs.toFixed(0) + ' s; late lines ' + r.late + ', mover late ' + r.mvLate + ' bad ' + r.mvBad + ', sprite lines unfinished ' + r.unfinished + '; F_NOW ' + r.word(0x1C00)
+      + '\n  RESULT ' + Array.from({ length: 12 }, (_, i) => r.result(2 * i)).join(' ') + '\n' + lines.join('\n'));
+  }));
 }

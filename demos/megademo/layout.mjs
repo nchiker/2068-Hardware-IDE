@@ -29,6 +29,6 @@ export const CREDIT = 'Made for the TS2068 FPGA';
 // The builds: tape name, data files' prefix, parts in order.
 export const SHOWS = {
   sunrise: { tap: 'SUNRISE', prefix: 'SUN', parts: ['dummy1', 'dummy2'], showtime: false },
-  proofs: { tap: 'PROOFS', prefix: 'PRF', parts: ['p1', 'p1b', 'p2', 'p3', 'p5'], showtime: true },
+  proofs: { tap: 'PROOFS', prefix: 'PRF', parts: ['p1', 'p1b'], showtime: true },
   loadtime: { tap: 'LOADTIME', prefix: 'LDT', parts: ['dummy1'], showtime: true, fill: 4 * 52 },      // P4: four full files
 };

@@ -24,4 +24,4 @@ export function labRgb(m) {
   }
   return out;
 }
-export const saveLab = (m, path) => writeRgb(path, labRgb(m), 640, 480);
+export const saveLab = (m, path) => { const rgb = labRgb(m); writeRgb(path, rgb, 640, 480); writeFileSync(path.replace(/png$/, 'rgb'), rgb); };      // .rgb: bench.mjs compares

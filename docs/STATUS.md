@@ -1,5 +1,6 @@
 # Status
 
+- **SECOND SUNRISE step A, P1 palette ring (2027-01-01; not on the board):** modes 6 and 4, 20 colours a line, sprites, border: HDL bench picture identical to the lab's, 0 late lines; figures in `docs/MEGADEMO_PLAN.md`.
 - **SECOND SUNRISE step A, framework and loader (2027-01-01; lab and HDL bench, not on the board, not tried on a Pi 400):** `demos/megademo` (`docs/MEGADEMO_PLAN.md`): `LOAD "c:sunrise"`, two dummy parts change on the bar, a key skips, Q/Esc return to BASIC; `verify.mjs` passed.
 - **New public FPGA download (2027-01-01, the owner's request):** card zip from `64ad909` (`71ce9037…`; only `ROMS/LEAPNEXT/BANKS.BIN` differs from the last zip, LeapNext `f695c51`). Bitstream and Pico file unchanged. Not tried: this LeapNext on the board, the zip on a fresh card, anything on a Pi 400.
 - **New public FPGA download (2026-12-31, the owner's request):** bitstream `menureg-release.fs` (`d2a30dd6…`, source `c947660`), card zip from `1f6676b` (`33e3b04f…`; only `ROMS/CLASSICX/BANKS.BIN` differs from the last zip, so LeapNext is the same `6391bcb1effc` and no app files), Pico file the mouse firmware (`633738b2…`, source `aacba4c`). Not tried: the zip on a fresh card, LeapNext with this bitstream, anything on a Pi 400. `manual/leapnext.html` still out of date.
