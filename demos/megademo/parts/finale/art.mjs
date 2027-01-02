@@ -75,7 +75,7 @@ export function path() {
     if (p < 3) w = smooth((t - 20) / 44) * (1 - smooth((t - 246) / 36));
     else if (t < 192) w = smooth((t - 12) / 44) * (1 - smooth((t - 156) / 32));
     else { w = smooth((t - 194) / 70); phrase = 4; }                  // the last bar: everything into the middle
-    const base = [46, 42, 42, 48][p], grown = smooth(f / 40), fall = smooth((f - (FRAMES - 100)) / 84);
+    const base = [44, 40, 38, 40][p], grown = smooth(f / 40), fall = smooth((f - (FRAMES - 100)) / 84);
     const size = Math.max(3, Math.round((base * (0.35 + 0.65 * grown) + kick * 0.45) * (1 - fall)));
     out.set([Math.round(w * 64), kick, size, phrase | (solid << 3)], f * 4);
   }

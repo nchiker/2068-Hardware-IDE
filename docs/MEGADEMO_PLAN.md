@@ -406,3 +406,33 @@ A line is 1,792 T-states at 8x; a frame is 262 lines.
 
 Only the board can show: the card's read time, what the sample sounds like (jitter of about 0.1 of a line), flicker or
 torn lines in the colour changes on the monitor, and how the colours look.
+
+## Measured with the show joined (step C, 2027-01-02; lab and HDL bench, nothing on the board)
+
+Each scene alone, with its real music, 60 frames of its heaviest stretch tried (chosen from the lab's line counts).
+
+| Scene | Plan's budget | Bench, lines | Frame limit | Note |
+|---|---|---|---|---|
+| BURST | 120 | 131 | 262 | as the title flies apart |
+| SOLIDS | 175 | 190, 212, 242 | 262 | three solids, the star, its punch at the viewer |
+| ROAD | 205 | 193 | 262 | |
+| GLASS | 375 | 466 | 524 | the two gems of bars 5-8 |
+| TUNNEL | 440-505 | 505 | 524 | |
+| DOTS | 215 | 227 | 262 | |
+| TWIST | every line | 0 late | | |
+| ROTOR | 410 | 401 | 524 | |
+| POUR | 205 | 195 | 262 | |
+| THREAD | 450 | 460; 527 in the way-out shake | 524 | one picture a frame late in the shake |
+| WAVES | | 0 late | | |
+| FINALE | 225 | 233 | 262 | after cutting its dots from 192 to 128 and shrinking the solid |
+
+No picture was missed except THREAD's one. MEGAMIX's bars were not benched on their own: same code, shorter.
+
+**Memory:** 207 banks in four files (208 fit): code 12, music 12, font 2, framework 1, scene data 181 (ROAD 46, TWIST 29,
+TUNNEL 27, WAVES 25, ROTOR 17, BURST 11, DOTS 8, POUR 5, SOLIDS 4, THREAD 4, GLASS 3, FINALE 2). The board has no more
+added memory (banks 224 up are video and stock). Saved without dropping anything a viewer sees: ROAD's wheel 12 turns
+for 16, its far rows one in two and its stars repeating every 24 lines; TWIST's samples kept once for each different
+frame.
+
+**Changed from the plan:** FINALE has two rings of 128 dots, not 256 dots, and its words are 16 x 16 sprite letters. A
+MEGAMIX bar is its scene part-way through with red, green and blue turned round where the scene loads its palette.

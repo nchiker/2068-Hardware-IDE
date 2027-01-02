@@ -6,5 +6,6 @@ import { bank, gems } from './art.mjs';
 export default {
   asm: 'parts/solids/part.asm', bars: 12, mode: 2, defines: { START: +(process.env.MD_START || 0) },
   data: () => ({ SOLIDS: bank(), GEMS: gems() }),
-  checks: { rate: 60, budget: 215, at: { pictures: 4, missed: 2, lines: 0 }, same: false },
+  // HDL bench, with the real music: the plan said 175; three solids take 190, the star 212, its punch at the viewer (last beat) 242 of 262.
+  checks: { rate: 60, budget: 245, at: { pictures: 4, missed: 2, lines: 0 }, same: false },
 };

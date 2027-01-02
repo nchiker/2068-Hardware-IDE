@@ -50,7 +50,7 @@ while (t.inShow()) {
 video.stdin.end(); audio.end();
 await Promise.all([once(video, 'close'), once(audio, 'finish')]);
 const joined = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', silent, '-f', 'f32le', '-ar', String(RATE), '-ac', '1', '-i', pcm,
-  '-c:v', 'copy', '-af', 'highpass=f=20,volume=1.6', '-c:a', 'aac', '-b:a', '192k', '-shortest', out], { stdio: 'inherit' });
+  '-c:v', 'copy', '-af', 'highpass=f=20,volume=1.25', '-c:a', 'aac', '-b:a', '192k', '-shortest', out], { stdio: 'inherit' });
 rmSync(silent, { force: true }); rmSync(pcm, { force: true });
 if (joined.status) process.exit(1);
 console.log(out + ': ' + frames + ' frames');

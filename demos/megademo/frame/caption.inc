@@ -105,23 +105,34 @@ cap_one:
         ld d,e
         ld e,0
         ld (cap_base),de
-        ; the whole strip in paper first
-        ld h,d : ld l,e
+        ; the whole strip in paper first, by DMA (by the processor it took a fifth of a frame): 16 lines of stride x 64
+        ; bytes at video bank C, offset D x 256
         ld a,(cap_narrow)
         or a
         ld a,(cap_paper)
         jr z,.fill
         ld a,(cap_pairs)
-.fill:  ld (hl),a
-        inc de
-        ld bc,(cap_stride-1)        ; B = stride/64
-        ld c,0                      ; 16 lines x (stride/64) x 64 = stride/64 x 1024
-        ld a,b
+.fill:  ld (capdma+1),a
+        ld a,c
+        rrca
+        rrca
+        rrca
+        ld e,a
+        and $E0
+        ld b,a
+        ld a,d
+        and $1F
+        or b
+        ld (capdma+6),a
+        ld a,e
+        and $1F
+        ld (capdma+7),a
+        ld a,(cap_stride)
         add a,a
         add a,a
-        ld b,a                      ; BC = stride * 16
-        dec bc
-        ldir
+        ld (capdma+9),a
+        ld hl,capdma
+        call dmago
         ; first dot: (32 - length) x 4, doubled in a 512 picture: in bytes
         ld a,(cap_len)
         ld b,a
@@ -237,6 +248,7 @@ capmodes:
         db 11,$D0,4,1               ; 5: 368 x 256 = $17000
         db 23,$C0,8,0               ; 6: 368 x 512 = $2E000
 
+capdma: db 4,0,0,0, 2,0,0,0, 0,0,0, 0
 cap_which: db 0
 cap_text: dw 0
 cap_ink: db 0

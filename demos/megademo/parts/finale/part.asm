@@ -31,7 +31,7 @@ PX      equ $3C00
 PY      equ $3D00
 SPANL   equ $3E00
 SPANR   equ $3F00
-NDOTS   equ 192
+NDOTS   equ 128
 LEN     equ 12*96
 DARK    equ LEN-12                  ; black from here
 
@@ -373,7 +373,7 @@ halves: ld a,(fc)
 .n3:    ld (dcol+1),a
         ld a,ringyb>>8
         ld (dypage+1),a
-; 48 dots, 2 x 2, in dashes of 6: angles (a + B) and 127, or C. Their addresses are pushed on the picture's list.
+; 32 dots, 2 x 2, in dashes of 4: angles (a + B) and 127, or C. Their addresses are pushed on the picture's list.
 half:   ld a,(fc)
         add a,a
         add a,a
@@ -411,10 +411,10 @@ dcol:   ld a,0
         add a,2
         ld ixl,a
         and 15
-        cp 12
+        cp 8
         jr nz,hon
         ld a,ixl
-        add a,4
+        add a,8
         ld ixl,a
 hon:    ld a,ixl
         cp 128
@@ -501,7 +501,14 @@ sprites:
 .aim:   ld a,(rec+0)                ; w, 0-64
         or a
         jr z,.put
-        push bc
+        cp 64                       ; formed: the target itself, without the sums
+        jr nz,.way
+        ld a,(iy+0)
+        add a,a
+        ld c,a
+        ld d,(iy+1)
+        jr .put
+.way:   push bc
         ld l,a
         ld a,c
         srl a

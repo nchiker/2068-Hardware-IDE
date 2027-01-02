@@ -1,5 +1,6 @@
 # Status
 
+- **2068 Leap joined, the whole show (2027-01-02; lab and HDL bench, not on the board):** 11 scenes, MEGAMIX and FINALE, 3 min 44 s; all four files full (207 of 208 banks). In the lab every scene starts by key, cuts take 2-6 frames, Q and Esc return to BASIC. Bench at each scene's heaviest stretch tried: every rate held except one late picture in THREAD's way-out shake; GLASS 466 of 524, SOLIDS 242, FINALE 233, DOTS 227 of 262, over the plan's budgets (figures in `docs/MEGADEMO_PLAN.md`). Video: `node demos/megademo/video.mjs`.
 - **2068 Leap THREAD (2027-01-02; lab and HDL bench, not on the board):** a spinning wire in 512 x 384 that ties a new shape every bar (two chasing from bar 5), fading trail by palette, 32 beads at 60; 30 pictures a second with no frame missed, bench 334 to 403 of 524 lines (budget 450). Proof Q10 holds for this wire; 11,000 dots were not counted.
 - **2068 Leap SOLIDS and shared 3D (2027-01-02; lab and HDL bench, not on the board):** three lit solids, then a spiked star with two gems, 60 pictures a second with no frame missed; bench 190 lines (three solids) and 212 (star), of 262: inside proof Q1's 215, over the scene budget of 175.
 - **The demo is named 2068 Leap (owner, 2027-01-02), and the mock-up film and scene list are approved.** `LOAD "c:leap"` reads `LEAP1.DAT`; the film is `film/out/leap-mockup.mp4`.
