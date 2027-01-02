@@ -15,7 +15,7 @@ import { build, HERE } from './build.mjs';
 
 for (const t of ['mkfs.fat', 'mmd', 'mcopy']) if (spawnSync('which', [t]).status !== 0) { console.log('NOT RUN: ' + t + ' not found'); process.exit(77); }
 const at = process.argv.indexOf('--loader');
-const made = build('sunrise'), loader = at < 0 ? made.loader.bytes : new Uint8Array(readFileSync(process.argv[at + 1]));
+const made = build('leap'), loader = at < 0 ? made.loader.bytes : new Uint8Array(readFileSync(process.argv[at + 1]));
 const DIR = HERE + 'gen/storage/', IMG = DIR + 'card.img', HOLD = 4, SENTINEL = 0x1234, FRAME_T = 58688 * 8;
 mkdirSync(DIR, { recursive: true });
 const run = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: 'utf8' }); if (r.status !== 0) throw new Error(cmd + ': ' + r.stderr); };
@@ -101,7 +101,7 @@ const rightBanks = (r, what) => { for (const [n, bytes] of made.banks) if (n !==
 // 2. a file left open by a run that was broken off (the reset button): the next load must work
 {
   const m = machine();
-  m.io.write(4, 0); for (const c of 'SUN1.DAT') m.io.write(7, c.charCodeAt(0)); m.io.write(7, 0); m.io.write(2, 1);
+  m.io.write(4, 0); for (const c of 'LEAP1.DAT') m.io.write(7, c.charCodeAt(0)); m.io.write(7, 0); m.io.write(2, 1);
   for (let n = 0; n < 1000 && (m.io.read(1) & 1); n++) m.store.io.tick();
   check(m.isOpen(), 'the test could not leave a file open');
   const r = load(m); check(r.end === 'show', 'a load with a file left open: ' + r.end); rightBanks(r, 'a load with a file left open');

@@ -1,4 +1,4 @@
-# SECOND SUNRISE: plan for the board's showcase demo
+# 2068 Leap: plan for the board's showcase demo
 
 Version 2, 2027-01-01 (Opus, design only). Version 1 was calm scenery. The owner asked for **movement and shapes**, so the
 show is new. The framework of step A stays, with three small changes (section 4). No hardware change is needed.
@@ -293,7 +293,7 @@ Scene data in banks (E): BURST 4, SOLIDS 2, ROAD 66, GLASS 2, TUNNEL 25, DOTS 4,
 
 Files: at most 206 banks, 1,648K, in four files. Four files hold 208. So data is nearly full; ROAD's wheel can drop from 24 to 16 pictures if needed.
 
-Loading, leaving, keys and the typed start, `LOAD "c:sunrise"`, are as built in step A. Card time is still **U**.
+Loading, leaving, keys and the typed start, `LOAD "c:leap"`, are as built in step A. Card time is still **U**.
 
 ### Files
 
@@ -385,7 +385,7 @@ Only the board can show: card reading time, how the samples sound, torn or flick
 ## 9. Questions for the owner
 
 1. **Is this the right kind of show?** *Recommended: say yes to making the film (B0) only. You judge the rest from that.*
-2. **Keep the name SECOND SUNRISE?** The sun is gone from the scenes. *Recommended: keep it; the files already use it, and the machine is what rises again.*
+2. **The name** (answered 2027-01-02): **2068 Leap**. The mock-up film and the scene list are approved.
 3. **May we use the board once early,** to see the line colours, hear a sample and time the card? *Recommended: yes, with the proofs from step A.*
 4. **What should the credits say?** *Until you choose: "Made for the TS2068 FPGA".*
 

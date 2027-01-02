@@ -1,6 +1,7 @@
 // 9 POUR: each row is the row above plus a bar, so the bars pour as ropes; the name bounces in big sprite letters.
 "use strict";
 import { BEAT } from '../music.mjs';
+import { NAME } from '../../layout.mjs';
 import { tiles, glyph, mix, shade, smooth, caption } from '../screen.mjs';
 
 const letters = {};
@@ -38,7 +39,7 @@ export function pour(s, f, ctx) {
     s.pix.set(row, y * 256);
   }
   s.pix.fill(0, 176 * 256, 192 * 256);
-  ['SECOND', 'SUNRISE'].forEach((word, line) => [...word].forEach((ch, i) => {
+  NAME.toUpperCase().split(' ').forEach((word, line) => [...word].forEach((ch, i) => {
     const key = ch; letters[key] ??= letter(ch);
     const bounce = Math.abs(Math.sin((f / BEAT + i * 0.22 + line * 0.5) * Math.PI)) * 30;
     const x = 128 + (i - word.length / 2) * 33 + Math.sin(t * 1.7 + line * 3) * 10, y = (line ? 118 : 46) - bounce + Math.max(0, 40 - f) * (line ? 5 : -5);

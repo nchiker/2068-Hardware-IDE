@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// The mock-up film of SECOND SUNRISE (docs/MEGADEMO_PLAN.md, step B0): every scene at its planned size, colours, rate
+// The mock-up film of 2068 Leap (docs/MEGADEMO_PLAN.md, step B0): every scene at its planned size, colours, rate
 // and length, drawn by this PC within the board's limits, with rough music. Not the board, not the lab. Needs ffmpeg.
-//   node demos/megademo/film/film.mjs                     the whole film: out/sunrise-mockup.mp4
+//   node demos/megademo/film/film.mjs                     the whole film: out/leap-mockup.mp4
 //   node demos/megademo/film/film.mjs --scene 5 [--still]  one scene, without sound (or only its stills; --at 0,96,-2: which)
 // Prints each scene's movement figure and the highest of each count the plan limits; stills go to out/stills/.
 "use strict";
@@ -105,7 +105,7 @@ if (args.includes('--child')) {
     console.log('whole film: movement, frame ' + mean('whole').toFixed(1) + '%; picture alone ' + mean('area').toFixed(1) + '%');
     writeFileSync(OUT + 'music.wav', wav());
     writeFileSync(OUT + 'list.txt', SECTIONS.map((_, i) => "file 'seg" + (i + 1) + ".mp4'\n").join(''));
-    const film = OUT + 'sunrise-mockup.mp4';
+    const film = OUT + 'leap-mockup.mp4';
     execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', OUT + 'list.txt', '-i', OUT + 'music.wav', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-shortest', film]);
     SECTIONS.forEach((_, i) => rmSync(OUT + 'seg' + (i + 1) + '.mp4'));
     rmSync(OUT + 'list.txt');

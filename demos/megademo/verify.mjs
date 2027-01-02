@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The lab check, by the keys the owner types: CLASSIC + * COMMANDS, the files on c:, J "c:sunrise" ENTER.
+// The lab check, by the keys the owner types: CLASSIC + * COMMANDS, the files on c:, J "c:leap" ENTER.
 //   node demos/megademo/verify.mjs                    the show: parts change on the bar, a key skips, Q and Esc leave
 //   node demos/megademo/verify.mjs --part N           only the show's part N
 //   node demos/megademo/verify.mjs --show NAME        one part by itself
@@ -20,7 +20,7 @@ import { BANKS } from './layout.mjs';
 import { report } from './report.mjs';
 
 const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf(n); return i < 0 ? d : args[i + 1]; };
-const showName = opt('--show', 'sunrise'), part = +opt('--part', 0), shots = opt('--shots', HERE + 'shots');
+const showName = opt('--show', 'leap'), part = +opt('--part', 0), shots = opt('--shots', HERE + 'shots');
 mkdirSync(shots, { recursive: true });
 let failed = 0;
 const check = (ok, what) => { if (!ok) { failed++; console.log('FAIL: ' + what); } };
@@ -121,7 +121,7 @@ function onePart() {
 
 if (made.parts.length === 1) {
   onePart();
-} else if (showName === 'sunrise') {
+} else if (showName === 'leap') {
   until(t, starts[0] + 60); shot(t, label + '-part1');
   until(t, starts[1] - 2); check(t.now() < starts[1], 'part 1 clock');
   until(t, starts[1] + 60); shot(t, label + '-part2');

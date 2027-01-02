@@ -1,4 +1,4 @@
-; SECOND SUNRISE: the loader (stock RAM, $8000). LOAD "c:sunrise" brings it in; it reads the .DAT files into added
+; 2068 Leap: the loader (stock RAM, $8000). LOAD "c:leap" brings it in; it reads the .DAT files into added
 ; memory, starts the framework, and is also the way back: the show's quit ends at $8003.
 ; Nothing of BASIC's memory is written but the screen (the BASIC line clears it at the end); the palette is kept in
 ; bank B_SAVEPAL and put back.
@@ -103,7 +103,7 @@ main:   ld (oldiy),iy
         call recv
         jp c,bad
         ld hl,(header)
-        ld de,"U"*256+"S"
+        ld de,"E"*256+"L"
         or a
         sbc hl,de
         jp nz,bad
@@ -254,7 +254,7 @@ screen: xor a
         ld (hl),$07
         ldir
         ld hl,title
-        ld de,$4809                 ; middle third, row 0, column 9
+        ld de,TITLEAT               ; middle third, row 0, centred
         jp print
 ; the horizon: pixel rows 4 and 5 of character row 12, from the left
 bar:    ld a,(bankno)
@@ -465,7 +465,6 @@ keysup: ld bc,0
         jr nz,.w
         ret
 
-title:  db "SECOND SUNRISE",0
 badmsg: db " is missing or damaged",0
 pressmsg: db "Press a key",0
 nohwmsg: db "This needs the TS2068 FPGA",0

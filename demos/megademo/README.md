@@ -1,15 +1,15 @@
-# SECOND SUNRISE
+# 2068 Leap
 
 The showcase demo for the FPGA board. The plan: `docs/MEGADEMO_PLAN.md`. Step A is here: the framework, the loader, two
 dummy parts, and the proofs written before the parts were sent back for redesign (P1 to P3, P5, and the loader's timing). Not on the board yet, not tried on a Pi 400.
 
-CLASSIC + `*` COMMANDS, `SUNRISE.TAP` and `SUN1.DAT` in `FILES`, then `LOAD "c:sunrise"`. Any key: the next part.
+CLASSIC + `*` COMMANDS, `LEAP.TAP` and `LEAP1.DAT` in `FILES`, then `LOAD "c:leap"`. Any key: the next part.
 Q or Esc: back to BASIC.
 
 **The board needs `SPEED.TXT` holding `8` in `ROMS/CLASSICX`** (without it a set stays at 1x, and the loader says so and
 stops).
 
-    node demos/megademo/build.mjs [--show sunrise|proofs|loadtime|NAME] [--part N]
+    node demos/megademo/build.mjs [--show leap|proofs|loadtime|NAME] [--part N]
     node demos/megademo/verify.mjs [--show ...] [--part N]      the lab, by the typed keys, from noisy memory
     node demos/megademo/bench.mjs [--show ...] [--part N]       the HDL bench: budgets and pictures (needs the FPGA tools)
     node demos/megademo/test-storage.mjs                        the loader against the real storage program (needs mtools)
@@ -21,7 +21,7 @@ declared figures. The rules a part keeps, the way out included: `frame/frame.inc
 
 The mock-up film of all 13 scenes (plan step B0; drawn by this PC within the board's limits, not the board; needs ffmpeg):
 
-    node demos/megademo/film/film.mjs [--scene N [--still] [--at frames]]     film/out/sunrise-mockup.mp4, stills, movement figures
+    node demos/megademo/film/film.mjs [--scene N [--still] [--at frames]]     film/out/leap-mockup.mp4, stills, movement figures
 
 `film/screen.mjs` is what it may draw, `film/music.mjs` the rough score and its beats, `film/scenes/` one script a scene.
 

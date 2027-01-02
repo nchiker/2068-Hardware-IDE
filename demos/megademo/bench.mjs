@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The HDL bench for SECOND SUNRISE: the board's machine (fpga/sim/board/board_machine_top.v: the CPU, the SDRAM port,
+// The HDL bench for 2068 Leap: the board's machine (fpga/sim/board/board_machine_top.v: the CPU, the SDRAM port,
 // the SCLD 2) in Verilator, started where the loader has finished: the loader at $8000, the show's banks already in
 // added memory (everything else there, and video memory, is noise), PC at $8006 with the part's number in A.
 //   node demos/megademo/bench.mjs [--show proofs|NAME] [--part N[,M]] [--frames F]
@@ -163,7 +163,7 @@ export function same(a, b) {
 
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
   const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf(n); return i < 0 ? d : args[i + 1]; };
-  const showName = opt('--show', 'sunrise'), parts = String(opt('--part', 1)).split(',').map(Number), frames = +opt('--frames', 60);
+  const showName = opt('--show', 'leap'), parts = String(opt('--part', 1)).split(',').map(Number), frames = +opt('--frames', 60);
   const builds = parts.map((part) => build(showName, { part, log: console.log }));       // each part built alone
   const exe = await buildMdBench(console.log);
   mkdirSync(HERE + 'shots', { recursive: true });

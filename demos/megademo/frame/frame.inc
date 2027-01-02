@@ -1,4 +1,4 @@
-; SECOND SUNRISE: what a part may call and use. The jump table sits at the start of the framework bank (slot 0).
+; 2068 Leap: what a part may call and use. The jump table sits at the start of the framework bank (slot 0).
 ; A part is 8K of code and tables at $2000 (slot 1) that starts with:  jp init : jp frame : jp leave
 ;
 ; Rules for a part

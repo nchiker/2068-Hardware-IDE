@@ -1,4 +1,4 @@
-// SECOND SUNRISE: the one place that says which added-memory bank holds what, and which parts each build has.
+// 2068 Leap: the one place that says which added-memory bank holds what, and which parts each build has.
 // build.mjs writes the constants the assembler sees (gen/<show>/layout.inc) from here.
 "use strict";
 
@@ -28,13 +28,13 @@ export const SCENES = [
 ].map(([name, bars, rate, banks]) => ({ name, bars, rate, banks }));
 
 // The name and the words a viewer reads, easy to change.
-export const NAME = 'SECOND SUNRISE';
+export const NAME = '2068 Leap';           // the loader's title and the film's big letters come from here
 export const CREDIT = 'Made for the TS2068 FPGA';
 
 // The builds: tape name, data files' prefix, parts in order. An entry is a part's name, or { part, variant, bars }:
 // a part may be listed more than once, and reads which time it is at F_VARIANT.
 export const SHOWS = {
-  sunrise: { tap: 'SUNRISE', prefix: 'SUN', parts: ['dummy1', 'dummy2', { part: 'dummy1', variant: 1, bars: 1 }], showtime: false },
+  leap: { tap: 'LEAP', prefix: 'LEAP', parts: ['dummy1', 'dummy2', { part: 'dummy1', variant: 1, bars: 1 }], showtime: false },
   proofs: { tap: 'PROOFS', prefix: 'PRF', parts: ['p1', 'p1b', 'p2', 'p3', 'p5'], showtime: true },
   loadtime: { tap: 'LOADTIME', prefix: 'LDT', parts: ['dummy1'], showtime: true, fill: 4 * 52 },      // P4: four full files
 };

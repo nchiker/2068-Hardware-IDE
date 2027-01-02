@@ -1,4 +1,4 @@
-; SECOND SUNRISE: the framework. It sits in added memory bank 8, shown in slot 0 ($0000-$1FFF), interrupts off.
+; 2068 Leap: the framework. It sits in added memory bank 8, shown in slot 0 ($0000-$1FFF), interrupts off.
 ; It runs the parts in turn, plays the music by the video frame counter, and reads the keys:
 ; Q or Esc (CAPS SHIFT + SPACE) leaves; any other key goes to the next part.
 

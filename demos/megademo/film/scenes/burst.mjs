@@ -2,6 +2,7 @@
 // the viewer; one ball fills the screen.
 "use strict";
 import { BEAT } from '../music.mjs';
+import { NAME } from '../../layout.mjs';
 import { span, disc, dot, ball, shape, caption, ramp, mix, rnd, smooth } from '../screen.mjs';
 
 const BALLS = [ball(3, 4, 4), ball(4.5, 4, 4), ball(6, 4, 4), ball(7.9, 4, 4)];
@@ -16,11 +17,21 @@ const LETTERS = {                                              // 5 x 7
   U: '10001100011000110001100011000101110',
   R: '11110100011000111110101001001010001',
   I: '11111001000010000100001000010011111',
+  L: '10000100001000010000100001000011111',
+  A: '01110100011000111111100011000110001',
+  P: '11110100011000111110100001000010000',
+  '2': '01110100010000100010001000100011111',
+  '0': '01110100011001110101110011000101110',
+  '6': '00110010001000011110100011000101110',
+  '8': '01110100011000101110100011000101110',
 };
 const TITLE = [];                                              // blocks of 5 x 5 dots: x, y from the middle, and the letter's number
-['SECOND', 'SUNRISE'].forEach((word, line) => [...word].forEach((ch, i) => {
+const WORDS = NAME.toUpperCase().split(' ');
+let count = 0;                                                 // letters in all
+WORDS.forEach((word, line) => [...word].forEach((ch, i) => {
   const bits = LETTERS[ch];
-  for (let v = 0; v < 7; v++) for (let u = 0; u < 5; u++) if (bits[v * 5 + u] === '1') TITLE.push([(i - word.length / 2) * 32 + u * 5 + 3, -44 + line * 50 + v * 5, i + line * 6, v]);
+  for (let v = 0; v < 7; v++) for (let u = 0; u < 5; u++) if (bits[v * 5 + u] === '1') TITLE.push([(i - word.length / 2) * 32 + u * 5 + 3, -44 + line * 50 + v * 5, count, v]);
+  count++;
 }));
 
 export function burst(s, f, ctx) {
@@ -44,7 +55,7 @@ export function burst(s, f, ctx) {
     }
   } else if (f < 6 * 96) {                                      // the title arrives, two letters or so a beat
     const t = f - 4 * 96, group = Math.floor(t / BEAT), in1 = (t % BEAT) / BEAT;
-    const groupOf = (l) => Math.min(7, Math.floor(l * 8 / 13));
+    const groupOf = (l) => Math.min(7, Math.floor(l * 8 / count));
     for (const [x, y, l, v] of TITLE) {
       const g = groupOf(l);
       if (g > group || (g === group && in1 < 0.6)) continue;
