@@ -29,6 +29,7 @@ LVL     equ $FC00
         jp frame
         jp leave
         include "parts/dots/b4.inc"
+        DEFINE FLIPBORDER
         include "parts/rotor/dbl.inc"
 
 ; ---------------------------------------------------------------- the way in
@@ -96,7 +97,30 @@ service:
         ret z
         jp swarm
 
-; the floor's and the balls' colours, when the floor changes; the border on the beat
+; the border on the beat: first thing after the switch (FLIP30), as it shows at once
+border:
+        ld a,(F_SLOTS+7)            ; (the swarm's slot is left as it was)
+        push af
+        SLOT 7,BANK_ART
+        ld a,(cam+13)
+        ld e,a
+        add a,a
+        add a,e                     ; x 3
+        ld l,a
+        ld h,0
+        ld de,COLS+128
+        ld a,(cam+12)               ; (the floor of the picture now shown)
+        and 2
+        jr z,.n
+        ld de,COLS+128+72
+.n:     add hl,de
+        ld a,1
+        call b4_entry
+        pop af
+        SLOT 7,a
+        ret
+
+; the floor's and the balls' colours, when the floor changes
 colours:
         SLOT 7,BANK_ART
         ld a,(cam+12)
@@ -104,7 +128,7 @@ colours:
         and 1
         ld hl,late
         cp (hl)
-        jr z,.border
+        ret z
         ld (hl),a
         ld hl,COLS
         ld de,COLS+36
@@ -120,21 +144,7 @@ colours:
         ld e,16
         ld bc,4
         call FW_PALETTE
-.border:
-        ld a,(cam+13)
-        ld e,a
-        add a,a
-        add a,e                     ; x 3
-        ld l,a
-        ld h,0
-        ld de,COLS+128
-        ld a,(late)
-        or a
-        jr z,.n
-        ld de,COLS+128+72
-.n:     add hl,de
-        ld a,1
-        jp b4_entry
+        ret
 
 ; ---------------------------------------------------------------- one floor picture
 floor:  call b4_time

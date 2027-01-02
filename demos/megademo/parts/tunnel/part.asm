@@ -99,11 +99,20 @@ palette:
         ld de,$E000
         add hl,de
         ld d,32                     ; the material's first entry
-.m:     REG $42,d
+.m:     ld a,(F_VARIANT)            ; listed again: through the framework, which turns the colours
+        or a
+        jr z,.own
+        ld e,d
+        push de
+        ld bc,24
+        call FW_PALETTE
+        pop de
+        jr .next
+.own:   REG $42,d
         SELREG $43
         ld bc,72*256+DAT
         otir
-        ld a,d
+.next:  ld a,d
         add a,32
         ld d,a
         cp 160

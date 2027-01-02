@@ -5,6 +5,6 @@ import { bank, plum } from './art.mjs';
 export default {
   asm: 'parts/glass/part.asm', bars: 8, mode: 2, defines: { START: +(process.env.MD_START || 0) },
   data: () => ({ GEMS: bank(), PLUM: plum() }),
-  // HDL bench, with the real music: the plan said 375; the two gems of bars 5-8 take 466 of the 524 a picture has at 30 a second.
-  checks: { rate: 30, budget: 480, at: { pictures: 4, missed: 2, lines: 0 }, same: false },
+  // HDL bench, with the real music, the whole part: one big gem takes 378 of the 524 a picture has at 30 a second.
+  checks: { rate: 30, budget: 400, at: { pictures: 4, missed: 2, lines: 0 }, same: false },
 };

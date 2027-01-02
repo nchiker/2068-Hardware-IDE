@@ -47,6 +47,9 @@ dbl_row:
         in a,(DAT)
         and $20
         jr nz,.w2
+        IFDEF FLIPBORDER            ; (the part's own: its border shows at once, so it goes first)
+        call border
+        ENDIF
         ld a,(F_DRAWN)
         xor 1
         ld (F_DRAWN),a

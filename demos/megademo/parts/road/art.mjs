@@ -118,8 +118,8 @@ export function path() {
     const sway = Math.sin(t * 2.3);
     const wig = twist ? 1 + Math.floor((((t * 5) / (2 * Math.PI)) % 1) * WIGS) % WIGS : 0;
     const hop = (f % (2 * BEAT)) / (2 * BEAT), wx = 128 + Math.sin(t * 2.6) * 58, wy = 108 - Math.sin(hop * Math.PI) * 52;
-    const rush = o > 0 ? smooth(o / 14) : 0, enter = Math.min(1, 0.2 + f / 30);
-    const x = wx + (128 - wx) * rush - 64, y = Math.round((wy + (96 - wy) * rush) - 64 + (1 - enter) * 150);
+    const rush = o > 0 ? smooth(o / 14) : 0, enter = Math.min(1, 0.2 + f / 30);      // the wheel drops in from above
+    const x = wx + (128 - wx) * rush - 64, y = Math.round((wy + (96 - wy) * rush) - 64 - (1 - enter) * 150);
     const spin = ((t * 5.5) % (Math.PI / 3)) / (Math.PI / 3);
     const disc = o > 10 && o < 20;
     const colour = night ? mix(0x100020, 0xFF20C0, kick) : mix(0x4A1470, 0xFF80A0, kick);

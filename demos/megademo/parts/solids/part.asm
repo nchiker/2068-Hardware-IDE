@@ -84,6 +84,8 @@ init:   ld a,2
         ld de,$000F
         call FW_CAPTION
         call FW_FLIP
+        ld hl,257                   ; the colours below all that is seen, so that none shows half set
+        call FW_LINE
         ld hl,PAL0
         ld e,0
         ld bc,16
@@ -93,6 +95,8 @@ init:   ld a,2
         ld bc,72
         call FW_PALETTE
         call barsout
+        ld hl,40                    ; and a whole frame for the first picture that follows
+        call FW_LINE
         SELREG $65
         in a,(DAT)
         ld (lastfr),a
@@ -143,7 +147,15 @@ frame:  call picture
 
 ; the bars and the border's flash, just after the switch
 barsout:
-        REG $42,16
+        ld a,(F_VARIANT)            ; listed again: through the framework, which turns the colours
+        or a
+        jr z,.own
+        ld hl,barbuf+48
+        ld e,16
+        ld bc,96
+        call FW_PALETTE
+        jr .border
+.own:   REG $42,16
         SELREG $43
         ld hl,barbuf+48
         ld c,DAT
@@ -151,7 +163,7 @@ barsout:
         otir                        ; 256 bytes
         ld b,32
         otir                        ; and 32: 96 entries
-        ld a,(since)
+.border: ld a,(since)
         cp 16
         jr c,.s
         ld a,15
@@ -165,11 +177,9 @@ barsout:
         ld d,0
         ld hl,FLASHES
         add hl,de
-        REG $42,1
-        SELREG $43
-        ld b,3
-        otir
-        ret
+        ld e,1
+        ld bc,1
+        jp FW_PALETTE
 
 ; ---------------------------------------------------------------- one picture, into the hidden one
 picture:
@@ -790,7 +800,13 @@ sparks: ld a,(rem+1)
 .z:     out (DAT),a
         djnz .z
 .go:    call gemsprites
-        REG $64,15                  ; shown on the whole picture, go, with the flip
+        ld a,(capgone)              ; the whole picture once the caption has gone: until then not over its lines
+        or a
+        ld a,7                      ; shown, go, with the flip
+        jr z,.cl
+        ld a,15
+.cl:    ld e,a
+        REG $64,e
         ret
 
 ; the next picture's 96 bands, into barbuf (16 entries of margin each side)

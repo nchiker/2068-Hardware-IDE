@@ -35,17 +35,19 @@ export function bank() {
   const out = new Uint8Array(8192), put = (at, bytes) => out.set(bytes, at);
   put(0, maths());
   // the trail: newest first, green then white to blue
-  put(0x800, rgbBytes([0x90FF70, 0x20C830, 0x108838, 0x065028].map(hex)));
-  put(0x80C, rgbBytes([0xF4FCFF, 0x58A8FF, 0x2858E0, 0x182890].map(hex)));
+  put(0x800, rgbBytes([0xB8FF98, 0x50F048, 0x20C050, 0x108840].map(hex)));
+  put(0x80C, rgbBytes([0xFFFFFF, 0x80C8FF, 0x4880FF, 0x2848C8].map(hex)));
   // the border's flash: 16 steps, green then blue
   for (const [at, lo, hi] of [[0x820, 0x021004, 0x20A030], [0x850, 0x040818, 0x3050C0]]) put(at, rgbBytes(Array.from({ length: 16 }, (_, i) => mix(hex(lo), hex(hi), Math.exp(-(15 - i) / 8)))));
+  // and the background's tint on the same steps: black, up to a deep green or blue
+  for (const [at, hi] of [[0xD00, 0x0C2C14], [0xD30, 0x101848]]) put(at, rgbBytes(Array.from({ length: 16 }, (_, i) => mix([0, 0, 0], hex(hi), Math.exp(-(15 - i) / 6)))));
   const fixed = Array.from({ length: 16 }, () => [0, 0, 0]);
   fixed[12] = hex(0x80FF60); fixed[13] = hex(0x70C0FF); fixed[14] = hex(0xC0FFB0); fixed[15] = hex(0xFFFFFF);
   put(0x880, rgbBytes(fixed));
   // the beads: a round spot, white inside, green (shape 0) or blue (shape 1) round it
   for (let k = 0; k < 2; k++) put(0x900 + 256 * k, Uint8Array.from({ length: 256 }, (_, i) => {
     const d = Math.hypot((i & 15) - 7.5, (i >> 4) - 7.5);
-    return d < 3 ? 15 : d < 5 ? 14 - 14 * 0 : d < 6.6 && (((i & 15) + (i >> 4)) & 1) ? 12 + k : 0;
+    return d < 1.9 ? 15 : d < 3.2 ? 14 : d < 5 && (((i & 15) + (i >> 4)) & 1) ? 12 + k : 0;
   }));
   const rnd = noise(11);
   put(0xB00, Uint8Array.from({ length: 512 }, () => Math.floor(rnd() * 256)));        // the shake

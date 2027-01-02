@@ -41,8 +41,12 @@ init:   ld a,2
         call FW_CAPTION
         call picture                ; shapes, rows and records before anything is shown
         call FW_FLIP
+        ld hl,257                   ; the colours below all that is seen, so that none shows half set
+        call FW_LINE
         call colours
-        REG $64,15                  ; sprites on the whole picture
+        ld hl,40                    ; and a whole frame for the first picture that follows
+        call FW_LINE
+        REG $64,7                   ; sprites not over the caption's lines while it shows
         SELREG $65
         in a,(DAT)
         ld (lastfr),a
@@ -388,7 +392,13 @@ records:
         ld a,(flags)
         and 4                       ; shown, go, the whole picture; with the flip unless the disc is up
         xor 4
-        or 11
+        or 3
+        ld e,a
+        ld a,(flags)                ; the whole picture once the caption has gone
+        and 2
+        add a,a
+        add a,a
+        or e
         ld e,a
         REG $64,e
         ret

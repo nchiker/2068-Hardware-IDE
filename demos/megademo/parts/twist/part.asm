@@ -34,6 +34,23 @@ init:   ld a,2
         SLOT 4,BANK_SMP
         SLOT 6,BANK_TAB
         SLOT 7,BANK_TAB+1
+        ld a,(F_VARIANT)            ; listed again: the faces and the ground in turned colours, and back another time
+        or a
+        jr z,.v
+        ld a,1
+.v:     ld hl,turned
+        cp (hl)
+        jr z,.kept
+        ld (hl),a
+        ld b,1                      ; turned once ...
+        or a
+        jr nz,.turn
+        ld b,2                      ; ... and twice more is as it was
+.turn:  push bc
+        call turntabs
+        pop bc
+        djnz .turn
+.kept:
         REG $87,$3F                 ; the second AY: no tones, no noise; the volumes are the level
         ld hl,0
         ld (RESULT+0),hl
@@ -43,6 +60,7 @@ init:   ld a,2
         ld (pathbank),a
         xor a
         ld (clearn),a
+        ld (inked),a
         ld a,176
         ld (limit+1),a
         xor a                       ; clearstep leaves the fill at half a line: whole lines again (a second run)
@@ -106,12 +124,75 @@ init:   ld a,2
         djnz .p
         jp lastx
 
+; red, green, blue become blue, red, green: the faces' 16 blocks of four, and the ground's three pages
+turntabs:
+        ld hl,FACEP*256
+        ld c,16
+.b:     push hl
+        ld b,4
+.f:     ld d,(hl)
+        inc l
+        ld e,(hl)
+        inc l
+        ld a,(hl)
+        dec l
+        dec l
+        ld (hl),a
+        inc l
+        ld (hl),d
+        inc l
+        ld (hl),e
+        inc l
+        djnz .f
+        pop hl
+        ld de,16
+        add hl,de
+        dec c
+        jr nz,.b
+        ld hl,BACKP*256
+.g:     ld d,(hl)
+        inc h
+        ld e,(hl)
+        inc h
+        ld a,(hl)
+        dec h
+        dec h
+        ld (hl),a
+        inc h
+        ld (hl),d
+        inc h
+        ld (hl),e
+        dec h
+        dec h
+        inc l
+        jr nz,.g
+        ret
+
 ; ------------------------------------------------------------ the loop, from line 232
 frame:  ld hl,231
         call FW_LINE
+        SELREG $65
+        in a,(DAT)
+        dec a                       ; as if the loop had been here a frame ago
+        ld (lastfr),a
         ld ix,231
 loop:   ; ---- line 232: the picture drawn last is shown from line 39; its colours' blocks are the shown ones now
         call nextline
+        ld a,$65                    ; a line missed altogether costs a whole frame of waiting: one frame went by
+        out (SEL),a                 ; since the last time here, and every other is counted as late
+        in a,(DAT)
+        ld hl,lastfr
+        ld c,(hl)
+        ld (hl),a
+        sub c
+        dec a
+        jr z,.onframe
+        ld c,a
+        ld b,0
+        ld hl,(RESULT+0)
+        add hl,bc
+        ld (RESULT+0),hl
+.onframe:
         ld a,(F_DRAWN)
         ld c,a
         REG $46,c
@@ -175,7 +256,13 @@ loop:   ; ---- line 232: the picture drawn last is shown from line 39; its colou
         jr nz,.balls
         ; ---- line 257: they go live with the flip; the record of the picture after next
         call nextline
-        REG $64,15
+        ld a,(rec+17)               ; the balls over the whole picture once the caption goes: until then not over it
+        and 2
+        add a,a
+        add a,a
+        or 7                        ; shown, go, with the flip; 8: the whole picture
+        ld e,a
+        REG $64,e
         ld hl,2
         call load
         call nextline
@@ -760,6 +847,15 @@ clearstep:
         or a                        ; all done: no carry
         ret
 .go:    ld e,a
+        ld a,(inked)
+        or a
+        jr nz,.emptying
+        inc a
+        ld (inked),a
+        call noink                  ; that is this line's work: a fill as well would not fit
+        scf
+        ret
+.emptying: ld a,e
         inc a
         ld (clearn),a
         cp 64
@@ -787,14 +883,29 @@ clearstep:
         scf
         ret
 
+; the caption goes at once (its ink becomes its paper), and the lines under it are emptied after
+noink:  REG $42,15
+        SELREG $43
+        ld hl,ink+8*3               ; entry 9
+        ld c,DAT
+        outi
+        outi
+        outi
+        ret
 leave:  REG $88,0
         REG $89,0
         REG $8A,0
         ld hl,outc
-        call FW_BLANK
+        ld a,(F_VARIANT)            ; listed again: the next is DOTS, which comes in from white
+        or a
+        jr z,.o
+        ld hl,white
+.o:     call FW_BLANK
         jp FW_SPRITESOFF
 
 outc:   db $C8,$A0,$00
+white:  db 255,255,255
+turned: db 0                        ; the faces' and the ground's colours are turned (kept with the code)
 ink:    ; entries 1-15: the balls, the caption's paper (9) and ink (15)
         db $40,$18,$08, $90,$50,$20, $D8,$88,$30, $FF,$D0,$80, $10,$48,$40, $18,$90,$80, $40,$E0,$C8, $C8,$FF,$F0
         db 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 255,255,255
@@ -811,6 +922,8 @@ colnext: db 0
 xpcur:  db 0
 xpnext: db 0
 pathbank: db 0
+lastfr: db 0
+inked:  db 0                        ; the caption's ink has gone
 clearn: db 0
 count:  db 0
 fptr:   dw 0

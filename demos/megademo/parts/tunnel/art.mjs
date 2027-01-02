@@ -9,6 +9,9 @@ const BANK = 8192, LEN = 1152, PICS = LEN / 2, W = 160, H = 120;
 export const ROWS = Number(process.env.LEAP_ROWS ?? 86);
 const { kicks } = beats(events('TUNNEL'));
 const since = (f) => { let at = -1e9; for (const x of kicks) { if (x > f) break; at = x; } return f - at; };
+// the kicks that flash (the running band and the border): at most three a second
+const flashes = kicks.reduce((kept, k) => (kept.length && k - kept.at(-1) < 21 ? kept : [...kept, k]), []);
+const sinceFlash = (f) => { let at = -1e9; for (const x of flashes) { if (x > f) break; at = x; } return f - at; };
 const w16 = (v) => [v & 255, (v >> 8) & 255];
 const rgb = (c) => [c >> 16, (c >> 8) & 255, c & 255];
 export const MINE_FRAMES = 8;
@@ -95,7 +98,7 @@ export function fixed() {
 // hidden, border (3 bytes)
 export function picture(p) {
   const f = p * 2, t = f / 60, fast = f >= 8 * 96, lava = f >= 4 * 96;
-  const out = f - (LEN - 24), n = Math.min(23, since(f));
+  const out = f - (LEN - 24), n = Math.min(23, sinceFlash(f));
   const spin = fast ? -(t - 12.8) * 0.5 + 1.28 : t * 0.1;
   const travel = fast ? 12.8 * 14 + (t - 12.8) * 28 : t * 14;
   const ox = Math.round(16 + Math.sin(t * 2.1) * 16), oy = Math.round((H - ROWS) / 2 + Math.cos(t * 1.7) * (H - ROWS) / 2);
@@ -103,7 +106,7 @@ export function picture(p) {
   const set = out >= 0 ? 48 + Math.min(23, out) : (lava ? 24 : 0) + n;
   const mx = 128 + Math.sin(t * 2.9) * 60 + Math.sin(t * 5.3) * 16 - 48;
   const my = 88 + Math.cos(t * 3.7) * 36 - kick * 14 - 48 + Math.max(0, 40 - f) * 4;
-  const border = out >= 0 ? mix(0x000000, 0xFFFFFF, out / 18) : mix(0x081018, lava ? 0xC04000 : 0x3080A0, kick);
+  const border = out >= 0 ? mix(0x000000, 0xFFFFFF, out / 18) : mix(0x081018, lava ? 0xC04000 : 0x3080A0, Math.max(0, 1 - sinceFlash(f) / 10) ** 2);
   return { bytes: [(ox * 4) & 255, oy, Math.round(spin * 256) & 255, Math.round(travel * 8) & 31, set, Math.floor(t * 12) % MINE_FRAMES,
     ...w16(Math.round(mx)), ...w16(Math.round(my)), f <= 12 || out > 18 ? 1 : 0, ...rgb(border)] };
 }

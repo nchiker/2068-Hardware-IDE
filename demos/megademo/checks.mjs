@@ -10,7 +10,7 @@ export function figures(checks, result, elapsed, { budgets }) {
   const { rate, budget, at } = checks, fails = [];
   const pictures = result(at.pictures), late = at.late === undefined ? null : result(at.late),
     missed = at.missed === undefined ? null : result(at.missed), lines = at.lines === undefined ? null : result(at.lines);
-  const least = Math.floor((elapsed - SETTLE) * rate / FRAME_HZ * 0.9);
+  const least = Math.floor((elapsed - SETTLE) * rate / FRAME_HZ * 0.97);
   if (!(elapsed > 2 * SETTLE)) fails.push('ran only ' + elapsed + ' frames: too short to judge');
   if (!pictures || pictures < least) fails.push(pictures + ' pictures in ' + elapsed + ' frames, at ' + rate + ' a second at least ' + least + ' wanted');
   if (late) fails.push(late + ' lines late');

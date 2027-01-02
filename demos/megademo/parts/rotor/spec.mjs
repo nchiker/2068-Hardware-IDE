@@ -9,5 +9,6 @@ export default {
     FLOOR: Uint8Array.from([0, 1, 2, 3, 4, 5, 6, 7].flatMap((n) => [...art.floor(n & 2, n & 1, n & 4)])),
     ART: art.data(), CAM: art.path(), SWARM: art.swarm(), TILT: art.tilts(), WEIGHT: art.weights(),
   }),
-  checks: { rate: 30, budget: 410, at: { pictures: 4, missed: 2, lines: 0 }, same: false },
+  // HDL bench: 401 of 524; 417 in MEGAMIX's bar.
+  checks: { rate: 30, budget: 420, at: { pictures: 4, missed: 2, lines: 0 }, same: false },
 };

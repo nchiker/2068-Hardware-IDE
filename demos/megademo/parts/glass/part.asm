@@ -1,6 +1,5 @@
 ; 4 GLASS: see-through cut gems spin and bounce, front and back faces mixed where they cross, 32 sparks in two rings
-; passing in front and behind. Bars 1-4 one big gem, a new shape every bar; bars 5-8 two smaller ones circling each
-; other. Mode 2, 30 pictures a second, the sparks at 60.
+; passing in front and behind. One big gem, a new shape every bar (two at once missed pictures). Mode 2, 30 pictures a second, the sparks at 60.
 ; A row of a gem is cut where its front sides and its back sides cross it; each piece is a box of the drawing engine
 ; in the mixed colour of the two faces. Rows go two lines at a time. The sides are walked top to bottom: two lists of
 ; the sides in hand, front and back, each kept in order across the picture.
@@ -141,13 +140,21 @@ plumout:
         add hl,de
         ld de,PLUMAT
         add hl,de
-        REG $42,16
+        ld a,(F_VARIANT)            ; listed again: through the framework, which turns the colours
+        or a
+        jr z,.own
+        ld e,16
+        ld bc,96
+        call FW_PALETTE
+        jr .border
+.own:   REG $42,16
         SELREG $43
         ld c,DAT
         ld b,0
         otir
         ld b,32
         otir
+.border:
         ld a,(since)
         cp 16
         jr c,.s
@@ -162,11 +169,9 @@ plumout:
         ld d,0
         ld hl,FLASHES
         add hl,de
-        REG $42,1
-        SELREG $43
-        ld b,3
-        otir
-        ret
+        ld e,1
+        ld bc,1
+        jp FW_PALETTE
 
 ; ---------------------------------------------------------------- where we are
 clock:  ld hl,(F_NOW)
@@ -344,7 +349,13 @@ sparks: ld a,(rem+1)
         xor a
 .z:     out (DAT),a                 ; 32 records of nothing
         djnz .z
-.go:    REG $64,11                  ; shown on the whole picture, go
+.go:    ld a,(capgone)              ; the whole picture once the caption has gone: until then not over its lines
+        or a
+        ld a,3                      ; shown, go
+        jr z,.cl
+        ld a,11
+.cl:    ld e,a
+        REG $64,e
         ret
 
 ; ---------------------------------------------------------------- one picture
@@ -429,32 +440,7 @@ picture:
         call sinmul
         add a,90
         ld (sy),a
-        ld a,(fc+1)
-        or a
-        jr z,.one
-        dec a
-        jr nz,.two
-        ld a,(fc)
-        cp 128                      ; fc >= 384: bars 5 up
-        jr c,.one
-.two:   ; two gems circling about the middle, the farther first
-        ld a,(angles+11)
-        call sine
-        bit 7,a
-        ld a,0
-        jr z,.first                 ; gem 0 is nearer when the sine is not negative ... draw 1 first
-        ld a,1
-        jr .second
-.first: ld a,1
-.second:
-        ld (which),a
-        call pairgem
-        ld a,(which)
-        xor 1
-        ld (which),a
-        call pairgem
-        jr .drawn
-.one:   ld a,(sx)
+        ld a,(sx)
         ld (m3cx),a
         ld a,(sy)
         ld (m3cy),a
@@ -473,58 +459,8 @@ picture:
         ld (m3ang+2),a
         ld a,(fc+1)                 ; a new shape every bar: fc / 96 and 3
         call barshape
-        call gem
-.drawn: ret
-
-; gem "which" of the pair: half a turn apart on an ellipse
-pairgem:
-        ld a,(which)
-        rrca
-        ld hl,angles+11
-        add a,(hl)
-        add a,64
-        ld c,58
-        call sinmul
-        ld hl,sx
-        add a,(hl)
-        ld (m3cx),a
-        ld a,(which)
-        rrca
-        ld hl,angles+11
-        add a,(hl)
-        ld c,22
-        call sinmul
-        ld hl,sy
-        add a,(hl)
-        ld (m3cy),a
-        ld a,(kick)
-        add a,33
-        call envelope
-        ld (size),a
-        ld a,(which)
-        rrca
-        ld e,a
-        srl a
-        add a,e
-        ld e,a
-        ld a,(angles+1)
-        add a,e
-        ld (m3ang+0),a
-        ld a,(angles+3)
-        sub e
-        ld (m3ang+1),a
-        ld a,(angles+5)
-        add a,e
-        ld c,28
-        call sinmul
-        ld (m3ang+2),a
-        call barshape               ; cube, crystal, double: the second gem one on
-        ld hl,which
-        add a,(hl)
-.three: sub 3
-        jr nc,.three
-        add a,4
         jp gem
+
 ; -> A = (fc / 96) and 3
 barshape:
         ld hl,(fc)
@@ -1269,10 +1205,9 @@ black:  db 0,0,0
         include "shared/bands.inc"
 
 ; 16-bit angles, and what each gains a frame
-NANG    equ 6
+NANG    equ 5
 incs:   dw 365,521,226              ; the turns: about x, about y, the rock about z
         dw 348,469                  ; the sway across and down
-        dw 300                      ; the pair's circle
 text:   db "See-through 3D",0
 
 vars:
@@ -1294,7 +1229,6 @@ seenfr: db 0
 sx:     db 128
 sy:     db 90
 size:   db 0
-which:  db 0
 model:  dw 0
 edgep:  dw 0
 fhue:   db 0

@@ -13,6 +13,7 @@ FLASHES equ MATHS+$820
 PAL0    equ MATHS+$880
 BEADAT  equ MATHS+$900
 SHAKE   equ MATHS+$B00
+TINT    equ MATHS+$D00              ; the background's 16 steps, green then blue, as FLASHES
 KNOTAT  equ $E000                   ; slot 7: BANK_KNOTS up, 16 frames of 483 bytes a bank
 GENS    equ $A000                   ; slot 5, scratch: the wires of the last 8 pictures, 512 bytes each: the number of
                                     ; wires, then each wire's points (x, y, halved): 161 points for one, 81 each for two
@@ -121,13 +122,9 @@ trailout:
         and 7
         add a,16
         push bc
-        ld c,a
-        REG $42,c
-        SELREG $43
-        ld c,DAT
-        outi
-        outi
-        outi
+        ld e,a
+        ld bc,1
+        call FW_PALETTE             ; (turned when the part is listed again); HL goes on by 3
         pop bc
         dec c
         dec c
@@ -151,12 +148,18 @@ trailout:
         ld a,l
         add a,48
         ld l,a
-.b:     REG $42,1
-        SELREG $43
-        ld b,3
-        ld c,DAT
-        otir
-        ret
+.b:     push hl
+        ld a,l
+        sub FLASHES & 255
+        ld l,a
+        ld h,TINT>>8
+        ld e,0                      ; the background beats with the border
+        ld bc,1
+        call FW_PALETTE
+        pop hl
+        ld e,1
+        ld bc,1
+        jp FW_PALETTE
 
 ; ---------------------------------------------------------------- where we are
 clock:  ld hl,(F_NOW)
@@ -298,7 +301,13 @@ beads:  ld a,(rem+1)
         xor a
 .z:     out (DAT),a
         djnz .z
-.go:    REG $64,11
+.go:    ld a,(capgone)              ; not over the caption's lines while it shows
+        or a
+        ld a,3
+        jr z,.cl
+        ld a,11
+.cl:    ld e,a
+        REG $64,e
         ret
 ; A = picture -> HL = its wires' list
 genat:  and 7
@@ -385,8 +394,16 @@ picture:
         push hl
         ld a,(white)
         inc a
-        ld (hl),a                   ; 1 or 2 wires
-        ld (curn),a
+        ld (curn),a                 ; 1 or 2 wires
+        ld c,a
+        ld a,(rem+1)                ; on the way out each is drawn once, not twice: bit 7 says so for the rubbing out
+        or a
+        jr nz,.thickly
+        ld a,(rem)
+        cp 24
+        jr nc,.thickly
+        set 7,c
+.thickly: ld (hl),c
         inc hl
         ld (dest),hl
         xor a
@@ -704,6 +721,11 @@ drawgen:
         inc hl
         or a
         ret z
+        ld e,a
+        and $80
+        ld (once),a
+        ld a,e
+        and $7F
         dec a
         jr nz,.two
         ld b,161
@@ -721,6 +743,9 @@ thick:  ld c,0
         call poly
         pop bc
         pop hl
+        ld a,(once)
+        or a
+        ret nz
         ld c,1
 ; HL = points, B = how many, C = 0 or 1: dots right and down
 poly:   ld a,b
@@ -845,6 +870,7 @@ kick:   db 0
 steps:  db 0
 white:  db 0
 capgone: db 0
+once:   db 0
 flipfr: db 0
 seenfr: db 0
 count:  db 0
