@@ -1,5 +1,6 @@
 # Status
 
+- **SECOND SUNRISE step B0, the mock-up film (2027-01-01; drawn on a PC, not the board):** `node demos/megademo/film/film.mjs` makes all 13 scenes at full length (3:44) with rough music; lowest movement figure 9.9% (DOTS), whole film 25.4%. No scene code yet; the owner watches it first. CPU budgets are not proven by it.
 - **SECOND SUNRISE step A2 (2027-01-01; lab and HDL bench, not on the board):** 13 code banks (9-15, 36-41), a part may be listed twice (`F_VARIANT`), `verify.mjs` prints each part's movement figure and frames from the cut to the next picture. Plan version 2 (`docs/MEGADEMO_PLAN.md`): movement and shapes, a film first (B0).
 - **SECOND SUNRISE step A stopped here (2027-01-01; not on the board, not tried on a Pi 400):** the owner wants more movement and shapes, so the parts are being redesigned. Added: P5 landscape 607 lines a picture (bench), loader timing build (`LOADTIME.TAP`; time needs the board), no noise after a mode write. Figures: end of `docs/MEGADEMO_PLAN.md`.
 - **SECOND SUNRISE step A, P3 new shapes every frame (2027-01-01; not on the board):** 64 new 16 x 16 shapes and 176 DMA rows at 60 pictures a second on the HDL bench, 184 of 262 lines.

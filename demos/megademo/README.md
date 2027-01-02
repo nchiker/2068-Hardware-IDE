@@ -10,6 +10,12 @@ Q or Esc: back to BASIC.
     node demos/megademo/verify.mjs [--show ...] [--part N]      the lab, by the typed keys, from noisy memory
     node demos/megademo/bench.mjs [--show ...] [--part N]       the HDL bench: budgets and pictures (needs the FPGA tools)
 
+The mock-up film of all 13 scenes (plan step B0; drawn by this PC within the board's limits, not the board; needs ffmpeg):
+
+    node demos/megademo/film/film.mjs [--scene N [--still] [--at frames]]     film/out/sunrise-mockup.mp4, stills, movement figures
+
+`film/screen.mjs` is what it may draw, `film/music.mjs` the rough score and its beats, `film/scenes/` one script a scene.
+
 The `.TAP` files are kept here; the `.DAT` files are made into `gen/<build>/`.
 
 | File | What |
