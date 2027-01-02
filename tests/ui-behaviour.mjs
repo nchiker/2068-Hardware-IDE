@@ -210,6 +210,14 @@ await browser.waitFor(`lab.machine.added.video && lab.machine.added.video.mode =
 await clip('new\nPRINT 1\nPRINT 2\n');
 await ctrlV();
 check('on LeapNext the paste follows the ROM to its end', await pasted(), await text('message'));
+await choose('rom', 'leapnextc'); await yes();
+await browser.waitFor(`lab.stats.frames > 100 && lab.machine.added.video && lab.machine.added.video.mode === 4`, 40000);
+await clip('int f() {\n\tx;\n}\nsave "c:ui"\n');
+await ctrlV();
+const savedC = `new Promise((ok) => { const r = indexedDB.open('ts2068-hardware-lab', 1); r.onsuccess = () => { const q = r.result.transaction('keep').objectStore('keep').get('file:UI.C'); q.onsuccess = () => { r.result.close(); ok(q.result ? new TextDecoder().decode(q.result.bytes ?? q.result) : null); }; }; })`;
+await pasted();
+await browser.waitFor(`(${savedC}).then((t) => t !== null)`, 10000).catch(() => {});
+check('on LeapNext-C a pasted tab is four spaces and the } line is not indented', (await evaluate(savedC)) === 'int f() {\n    x;\n}\n', JSON.stringify(await evaluate(savedC)));
 await browser.click('#tab-machine'); await browser.click('#stock-machine'); await yes(); await sleep(300);
 // The browser aims "paste" at the text selection: one left in the panel must not take it away from the 2068.
 await sleep(4000);

@@ -40,8 +40,9 @@ const CMD_ROM = ['roms/commands.bin'];           // the bytes; commands-bin prov
 const VIDEO_ROM = ['roms/ts2068-0-video.rom', 'roms/screen-bank.bin', 'roms/screen-bank-64x24.bin', 'roms/screen-bank-64x48.bin', 'roms/video-doors.json'];
 const LEAP = ['roms/leap-0.rom', 'roms/leap-1.rom'];
 const LEAPNEXT = ['roms/leapnext-0.rom', 'roms/leapnext-1.rom', 'roms/leapnext-banks.bin'];
-// The roms folder without LeapNext's files and the README: the FPGA units read these, and only the units with LEAPNEXT in their list read LeapNext's (a refresh of LeapNext's ROMs then runs about 15 units, not 109).
-const LAB_ROMS = readdirSync(join(ROOT, 'roms')).filter((n) => !/^leapnext-|^README/.test(n)).sort().map((n) => `roms/${n}`);
+const LEAPNEXTC = ['roms/leapnextc-0.rom', 'roms/leapnextc-1.rom', 'roms/leapnextc-banks.bin'];
+// The roms folder without LeapNext's and LeapNext-C's files and the README: the FPGA units read these, and only the units with LEAPNEXT in their list read LeapNext's (a refresh of LeapNext's ROMs then runs about 15 units, not 109).
+const LAB_ROMS = readdirSync(join(ROOT, 'roms')).filter((n) => !/^leapnextc?-|^README|^LICENSE-LEAPNEXTC/.test(n)).sort().map((n) => `roms/${n}`);
 const MACHINE = [...CORE, ...STOCK];
 const STOCK_HDL = [...MACHINE, 'fpga/rtl/stock', 'fpga/vendor/t80', 'fpga/vendor/jt49', 'fpga/sim/jt49.mjs', 'fpga/sim/t80', 'fpga/sim/trace', 'fpga/sim/machine', 'fpga/tools.lock'];   // F4
 const SCLD_RTL = ['fpga/rtl/scld2', 'fpga/ucasm.mjs'];   // the SCLD 2 as ts_top builds it (connected stage C4): in the board units that build ts_top or need its files
@@ -56,7 +57,7 @@ const TYPED = [...MACHINE, ...CMD_ROM, ...VIDEO_ROM];
 const GW_HDL = [...BOARD_HDL, 'fpga/boot', 'fpga/store/card.inc', 'fpga/build/boot.mjs', 'fpga/gen.mjs', 'fpga/sim/spi', 'tests/fpga-f8-fit.mjs', 'core', 'roms/commands.bin'];   // F8
 const MEM_HDL = [...GW_HDL, 'tests/fpga-f9-fit.mjs', 'tests/memory-banks.tap', 'demos/memory.tap', 'demos/dma.tap'];   // F9
 // The page in Chrome: what the server gives it. Not CMD_ROM: the same bytes are typed at on the same core without Chrome.
-const PAGE = [...MACHINE, ...VIDEO_ROM, ...LEAP, ...LEAPNEXT, 'app', 'index.html'];
+const PAGE = [...MACHINE, ...VIDEO_ROM, ...LEAP, ...LEAPNEXT, ...LEAPNEXTC, 'app', 'index.html'];
 // Imports that bring files with them, read through paths the follower cannot see.
 const BRINGS = {
   'rom-ext/commands-build.mjs': ['rom-ext'],     // a test that builds the command ROM from its sources
@@ -206,6 +207,7 @@ const TESTS = {
   'lab': test([...MACHINE, 'app', 'demos']),
   'machine': test(MACHINE),
   'leapnext': test([...CORE, ...LEAP, ...LEAPNEXT, 'roms/README.md', 'app/pc-keyboard.js']),
+  'leapnextc': test([...CORE, ...LEAPNEXTC, 'roms/leap-0.rom', 'roms/README.md', 'app/paste.js', 'app/pc-keyboard.js', 'app/manual-links.js']),
   'machine-vs-tsrun': stepEnd(test(MACHINE)),
   'basic': test([...MACHINE, 'demos/basic-move.asm', 'demos/hw.inc']),
   'pi': test([...MACHINE, ...tapes('pi-pins')]),

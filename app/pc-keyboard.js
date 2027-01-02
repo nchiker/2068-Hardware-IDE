@@ -96,6 +96,9 @@ export const LEAP_SYMBOLS = {
   '^': 'H',   // LeapNext's ROM from its commit 61a38ac; the bundled ROM and Leap V2 do nothing with SYMBOL SHIFT + H
 };
 
+// LeapNext-C: Leap's characters, and the ones C needs on SYMBOL SHIFT too.
+export const LEAPNEXTC_SYMBOLS = { ...LEAP_SYMBOLS, '~': 'A', '|': 'S', '\\': 'D', '{': 'F', '}': 'G', '[': 'Y', ']': 'U' };
+
 /**
  * What the PC keys mean depends on the ROM that reads them.
  * named: PC key -> stock keys held (an empty list: the key does nothing, and the browser does not get it).
@@ -126,6 +129,19 @@ export const PROFILES = {
     loadTape: textChords('load ""\n', LEAP_SYMBOLS),
     help: 'Leap: type words in full  ·  Esc = BREAK  ·  Insert = new line  ·  Shift+Delete = delete line  ·  F1 load  F2 run  F3 list  F4 save',
   },
+};
+
+// LeapNext-C's editor keys are Leap's. Its commands are LIST, NEW, RUN (compiles and runs), SAVE, LOAD and VERIFY, and its own
+// F1 to F4 are RUN, LIST, SAVE and LOAD. Its ROM reads those keys itself; the sequences here only type the same words.
+PROFILES.leapnextc = {
+  ...PROFILES.leap,
+  symbols: LEAPNEXTC_SYMBOLS,
+  functions: {
+    F1: textChords('run\n', LEAPNEXTC_SYMBOLS), F2: textChords('list\n', LEAPNEXTC_SYMBOLS),
+    F3: textChords('save "', LEAPNEXTC_SYMBOLS), F4: textChords('load "', LEAPNEXTC_SYMBOLS),
+  },
+  loadTape: [],                                    // no tape at all
+  help: 'C editor  ·  Esc = BREAK  ·  Insert = new line  ·  Shift+Delete = delete line  ·  F1 run  F2 list  F3 save  F4 load',
 };
 
 // PC key places -> new key number (docs/STEP_Q_PLAN.md section 4). Number-pad keys are not here: they press stock keys only.

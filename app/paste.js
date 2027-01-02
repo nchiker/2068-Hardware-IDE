@@ -7,6 +7,9 @@
  * interrupt's own cells say it was accepted. The loop and cells are found from the ROM's instructions, not from fixed
  * addresses. A program that never waits there (one reading INKEY$ only) holds the paste until a key cancels it.
  * Without them (the classic ROM, your own ROM) keys are timed, and wait while FLAGS says a key is not yet taken.
+ * LeapNext-C's editor also starts a new line with an indent, which nothing but the person takes back (a "}" does not). Its paste
+ * presses F5 (empty the line) before a line that shows only that indent, and then types the text's own. The first line is different:
+ * text that does not start with a space or tab is a fragment, and goes in where the editor (or the person) has put the cursor.
  */
 
 "use strict";
@@ -19,17 +22,23 @@ const FLAGS = 0x5C3B, NEW_KEY = 0x20;                               // classic R
 const chord = (...names) => names.map((n) => MATRIX_KEY[n]);
 // Classic ROM only: characters on SYMBOL SHIFT in Extended Mode, besides the lab's TWO_STEP ([ ] \).
 const CLASSIC_EXTENDED = { '{': 'F', '}': 'G' };
+// F5 as a new key (number 8: $21 bit 0), and where a Leap ROM's interrupt says it is tracking it (row 8 + register, bit).
+const NEW_F5 = { register: 1, bit: 0 };
+const CLEAR_LINE = [{ row: 8 + NEW_F5.register, bit: NEW_F5.bit, newKey: NEW_F5 }];
 
 /**
  * The key presses for a text. Newline is ENTER, a tab is a space.
  * @param {object} profile  one of PROFILES in pc-keyboard.js
- * @param {{without?: string, trimIndent?: boolean}} options
- *   without: characters this ROM does not have, although the profile lists them; trimIndent: drop each line's leading spaces
+ * @param {{without?: string, trimIndent?: boolean, tabStop?: number}} options
+ *   without: characters this ROM does not have, although the profile lists them;  trimIndent: drop each line's leading spaces;
+ *   tabStop: a tab is spaces up to the next multiple of this (left out: one space)
  * @returns {{chords: Array, skipped: string[]}}  skipped: the characters that cannot be typed, one entry each time
  */
-export function pasteChords(text, profile, { without = '', trimIndent = false } = {}) {
+export function pasteChords(text, profile, { without = '', trimIndent = false, tabStop = 0 } = {}) {
   const chords = [], skipped = [];
-  let plain = text.replace(/\r\n?/g, '\n').replace(/\t/g, ' ');
+  let plain = text.replace(/\r\n?/g, '\n');
+  if (tabStop) plain = plain.split('\n').map((line) => line.split('\t').reduce((done, part) => done + ' '.repeat(tabStop - (done.length % tabStop)) + part)).join('\n');
+  else plain = plain.replace(/\t/g, ' ');
   // LeapNext's editor starts a new line with the indent of the line above, so the text's own indent would add up.
   if (trimIndent) plain = plain.replace(/^ +/gm, '');
   for (const c of plain) {
@@ -59,20 +68,45 @@ export function keyWait(home) {
 const LOOP_BYTES = 6;
 
 /**
+ * LeapNext-C's edit line: the buffer its shell takes the leading spaces off ("ld hl,buf / ld b,0 / ld a,(hl) / cp ' ' / jr nz /
+ * inc hl / inc b / jr back" in HOME). Else null.
+ */
+export function editLine(home) {
+  const want = [0x21, -1, -1, 0x06, 0x00, 0x7E, 0xFE, 0x20, 0x20, 0x04, 0x23, 0x04, 0x18, 0xF7];
+  for (let i = 0; i + want.length <= home.length; i++) {
+    if (want.every((b, k) => b < 0 || home[i + k] === b)) return home[i + 1] | (home[i + 2] << 8);
+  }
+  return null;
+}
+
+/**
  * @param {object} machine  the machine typed into (its keyboard matrix and RAM)
  * @param {Array} chords    from pasteChords
  * @param {{cell: number, loop: number}|null} wait  from keyWait, for a Leap ROM; null: timed
+ * @param {number|null} line  from editLine, for LeapNext-C (with wait): an indent is emptied before a line's text
  * @returns {{total: number, sent: number, step: function(): boolean}}  step: call once before each frame; true when done
  */
-export function createPaste(machine, chords, wait = null) {
-  const { ram } = machine.memory, { matrix, added } = machine.keyboard;
-  let at = 0, frames = 0, state = 'ready', held = false;
+export function createPaste(machine, chords, wait = null, line = null) {
+  const { ram } = machine.memory, { matrix, added, newKeys } = machine.keyboard;
+  let at = 0, frames = 0, state = 'ready', held = false, clearing = false;
   const paste = { total: chords.length, get sent() { return at; }, step };
 
   function press(keys) {
     matrix.fill(0x1F);
     added.fill(0x1F);
-    for (const { row, bit } of keys) matrix[row] &= ~(1 << bit);
+    if (line !== null) newKeys.fill(0);
+    for (const { row, bit, newKey } of keys) {
+      if (newKey) newKeys[newKey.register] |= 1 << newKey.bit;
+      else matrix[row] &= ~(1 << bit);
+    }
+  }
+  // At a line's first key, is the edit line spaces alone (the editor's indent)? ENTER there stores an empty line as it is, and a
+  // first line with no indent of its own keeps the one shown.
+  function showsIndent() {
+    if (line === null || (at > 0 && chords[at - 1][0] !== MATRIX_KEY.ENTER) || chords[at][0] === MATRIX_KEY.ENTER || (at === 0 && chords[0][0] !== MATRIX_KEY.SPACE)) return false;
+    let end = line;
+    while (ram[end] === 0x20) end++;
+    return end > line && ram[end] === 0;
   }
   // The key of a chord the ROM tracks: not a shift.
   const mainKey = (keys) => keys.find((k) => k !== MATRIX_KEY.CS && k !== MATRIX_KEY.SS);
@@ -82,16 +116,17 @@ export function createPaste(machine, chords, wait = null) {
     && machine.cpu.state.pc >= wait.loop && machine.cpu.state.pc < wait.loop + LOOP_BYTES;
 
   function watched() {
-    const keys = chords[at];
     if (!held) {                                    // released, the last key taken, and the ROM waiting for one
       press([]);
       if (!wantsKey()) return;
+      clearing = showsIndent();
       held = true;
     }
+    const keys = clearing ? CLEAR_LINE : chords[at];
     if (!accepted(mainKey(keys))) { press(keys); return; }
     press([]);
     held = false;
-    at++;
+    if (!clearing) at++;
   }
 
   function timed() {

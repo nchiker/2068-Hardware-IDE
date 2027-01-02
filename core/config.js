@@ -23,7 +23,7 @@ export const FORMAT = 'ts2068-lab-machine', VERSION = 1;
 
 // Each slot lists what can be fitted. Slots with one choice are where later devices go.
 export const SLOTS = {
-  rom: ['stock', 'stock-commands', 'leap-v2', 'leapnext'],
+  rom: ['stock', 'stock-commands', 'leap-v2', 'leapnext', 'leapnextc'],
   speed: CPU_SPEEDS,
   contention: ['measured', 'fuse', 'none'],
   memory: ['stock-48k', 'plus-128k', 'plus-512k', 'plus-1792k'],
@@ -35,7 +35,7 @@ export const ADDED_KB = { 'stock-48k': 0, 'plus-128k': 128, 'plus-512k': 512, 'p
 export const MEMORY_LABELS = { 'stock-48k': '48K (stock)', 'plus-128k': '48K + 128K', 'plus-512k': '48K + 512K', 'plus-1792k': '48K + 1,792K' };
 export const VIDEO_LABELS = { scld: 'Stock SCLD', scld2: 'SCLD 2 (invented)' };
 export const EXTRAS_LABELS = { none: 'None', pi: 'Raspberry Pi hardware' };
-export const ROM_LABELS = { stock: 'Classic TS2068', 'stock-commands': 'Classic + * commands', 'leap-v2': 'Leap V2 (type in full)', leapnext: 'LeapNext (new Leap V2)' };
+export const ROM_LABELS = { stock: 'Classic TS2068', 'stock-commands': 'Classic + * commands', 'leap-v2': 'Leap V2 (type in full)', leapnext: 'LeapNext (new Leap V2)', leapnextc: 'LeapNext-C (C editor)' };
 export const CONTENTION_LABELS = { measured: 'Measured on 2068s', fuse: "Fuse's rule", none: 'None' };
 export const speedLabel = (speed) => `${speed}× · ${(cpuHz(speed) / 1e6).toFixed(3)} MHz${speed === 8 ? ' (experimental)' : ''}`;
 
@@ -63,9 +63,11 @@ export const configToText = (config) => JSON.stringify(config, null, 2) + '\n';
 // "Classic + extension" (a changed ROM) became "Classic + * commands" (the stock ROM and the command hardware).
 // LeapNext (dev ROM, LeapNext PLAN 8 H1) runs only on the SCLD 2 with at least 512K added: [owner ruling 2026-12-11].
 // Returns the slots with that fitted, and what was added (words for a note). Other ROMs: unchanged.
+// LeapNext-C (LeapNext's platform with a C editor) has the same need: it refuses to start with less than 512K added.
 export const LEAPNEXT_MIN_KB = 512;
+export const LEAPNEXT_NAMES = { leapnext: 'LeapNext', leapnextc: 'LeapNext-C' };     // the ROMs with that need, by their names in notes
 export function leapNextNeeds(slots) {
-  if (slots.rom !== 'leapnext') return { slots, added: [] };
+  if (!Object.hasOwn(LEAPNEXT_NAMES, slots.rom)) return { slots, added: [] };
   const added = [];
   if ((ADDED_KB[slots.memory] ?? 0) < LEAPNEXT_MIN_KB) { slots = { ...slots, memory: 'plus-512k' }; added.push('512K of memory'); }
   if (slots.video !== 'scld2') { slots = { ...slots, video: 'scld2' }; added.push('the SCLD 2'); }

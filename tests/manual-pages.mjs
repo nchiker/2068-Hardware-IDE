@@ -14,7 +14,7 @@ import { SLOTS } from '../core/config.js';
 
 const { check, done } = checker();
 const path = (p) => fileURLToPath(new URL(p, import.meta.url));
-const WANT = { stock: 'manual/index.html', 'stock-commands': 'manual/index.html', 'leap-v2': 'manual/leap-v2.html', leapnext: 'manual/leapnext.html' };
+const WANT = { stock: 'manual/index.html', 'stock-commands': 'manual/index.html', 'leap-v2': 'manual/leap-v2.html', leapnext: 'manual/leapnext.html', leapnextc: 'manual/index.html' };
 
 check('every ROM choice has a manual named for it', JSON.stringify(SLOTS.rom) === JSON.stringify(Object.keys(WANT)) && SLOTS.rom.every((r) => manualFor(r).href === WANT[r]), SLOTS.rom.join());
 check('your own ROM files get the lab manual, said as such', manualFor('leapnext', true).href === 'manual/index.html' && manualFor('leapnext', true).title.includes('your own ROM'));

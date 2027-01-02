@@ -3,9 +3,9 @@
 
 import { applyQueueMarks } from './sound-margin.js';
 import { FRAME_HZ } from '../core/clock.js';
-import { machineFor, stockConfig, makeConfig, configToText, configFromText, sha256, currentRom, leapNextNeeds, ROM_LABELS, MEMORY_LABELS, VIDEO_LABELS, EXTRAS_LABELS } from '../core/config.js';
+import { machineFor, stockConfig, makeConfig, configToText, configFromText, sha256, currentRom, leapNextNeeds, LEAPNEXT_NAMES, ROM_LABELS, MEMORY_LABELS, VIDEO_LABELS, EXTRAS_LABELS } from '../core/config.js';
 import { createPcKeyboard, PROFILES, textChords, STOCK_SYMBOLS } from './pc-keyboard.js';
-import { pasteChords, keyWait, createPaste } from './paste.js';
+import { pasteChords, keyWait, createPaste, editLine } from './paste.js';
 import { openStore } from './store.js';
 import { createLab, machineName, DEMOS } from './lab.js';
 import { createPretendPi } from '../core/pretend-pi.js';
@@ -92,9 +92,10 @@ const customRoms = () => files.homeRom !== null || files.exRom !== null;
 // ---- the machine ------------------------------------------------------------------------------------
 
 // What the keys mean follows the ROM in use. Your own ROM files are taken to be like the classic ROM.
-const profile = () => PROFILES[!customRoms() && (settings.slots.rom === 'leap-v2' || settings.slots.rom === 'leapnext') ? 'leap' : 'classic'];
-// LeapNext has no tape at all: it takes no tape and the app types nothing for one.
-const onLeapNext = () => settings.slots.rom === 'leapnext' && !customRoms();
+const ROM_PROFILES = { 'leap-v2': 'leap', leapnext: 'leap', leapnextc: 'leapnextc' };
+const profile = () => PROFILES[(!customRoms() && ROM_PROFILES[settings.slots.rom]) || 'classic'];
+// LeapNext and LeapNext-C have no tape at all: they take no tape and the app types nothing for one.
+const onLeapNext = () => Object.hasOwn(LEAPNEXT_NAMES, settings.slots.rom) && !customRoms();
 
 // Both "Manual" links, for the ROM in use.
 function showManual() {
@@ -191,14 +192,15 @@ const isScreenTape = (bytes) => bytes.length > 21 && (bytes[0] | (bytes[1] << 8)
 function startPaste(text) {
   if (!text) return say('Nothing to paste: the clipboard has no text.', true);
   if (paused) return say('Paused: press Pause again, then paste.', true);
-  const rom = customRoms() ? 'own' : settings.slots.rom, leap = profile() === PROFILES.leap;
-  const { chords, skipped } = pasteChords(text, profile(), { without: rom === 'leap-v2' ? '^' : '', trimIndent: onLeapNext() });
+  const rom = customRoms() ? 'own' : settings.slots.rom, leap = profile() !== PROFILES.classic;
+  // LeapNext's indent is left to its editor; LeapNext-C's is emptied, and the text's own is typed (a C "}" would sit too far in).
+  const { chords, skipped } = pasteChords(text, profile(), { without: rom === 'leap-v2' ? '^' : '', trimIndent: rom === 'leapnext', tabStop: rom === 'leapnextc' ? 4 : 0 });
   const left = skipped.length ? ` ${skipped.length} skipped (cannot be typed): ${[...new Set(skipped)].slice(0, 8).join(' ')}` : '';
   if (!chords.length) return say(`Nothing to paste.${left}`, true);
   releaseKeys();
   typing = [];
   typedSince = true;
-  pasting = { job: createPaste(machine, chords, leap ? keyWait(roms.home) : null), left };
+  pasting = { job: createPaste(machine, chords, leap ? keyWait(roms.home) : null, rom === 'leapnextc' ? editLine(roms.home) : null), left };
   say(`Pasting ${chords.length} keys. Any key stops it.${left}${leap ? '' : ' This ROM types keywords with single keys, so a listing does not arrive as written.'}`);
 }
 
@@ -498,9 +500,9 @@ async function loadFile(file, { title = file.name, after = '', fitted = '' } = {
       reset();
       say(`${file.name} is in. ${RESTARTED} Start loading with your ROM's own command.`);
     } else if (onLeapNext()) {
-      // No tape in LeapNext: nothing is typed, and the picture-tape upgrade below must not switch it to the stock ROM.
+      // No tape in LeapNext or LeapNext-C: nothing is typed, and the picture-tape upgrade below must not switch it to the stock ROM.
       reset();
-      say(`${file.name} is in, but LeapNext has no tape. ${RESTARTED}`);
+      say(`${file.name} is in, but ${LEAPNEXT_NAMES[settings.slots.rom]} has no tape. ${RESTARTED}`);
     } else if (kind === 'tap' && isScreenTape(bytes)) {
       // A picture tape: *LOAD "" SCREEN reads it, with the * commands and the SCLD 2 (and the memory they use).
       const s = settings.slots, needs = { rom: 'stock-commands', video: 'scld2', memory: s.memory === 'stock-48k' ? 'plus-128k' : s.memory };
@@ -545,9 +547,9 @@ function fittedNote(before, after) {
 // The "*" commands keep screens in added memory and drive the SCLD 2, so choosing them fits both. The app does its
 // own setup. The SCLD 2 shows the stock picture until a program changes the mode.
 function withCommandNeeds(slots, notes) {
-  if (slots.rom === 'leapnext') {                // LeapNext: the SCLD 2 and at least 512K, always (also when less is picked later)
+  if (Object.hasOwn(LEAPNEXT_NAMES, slots.rom)) {   // LeapNext and LeapNext-C: the SCLD 2 and at least 512K, always (also when less is picked later)
     const needs = leapNextNeeds(slots);
-    if (needs.added.length) notes.push(`Added ${needs.added.join(' and ')} for LeapNext.`);
+    if (needs.added.length) notes.push(`Added ${needs.added.join(' and ')} for ${LEAPNEXT_NAMES[slots.rom]}.`);
     return needs.slots;
   }
   if (slots.rom === 'stock-commands' && settings.slots.rom !== 'stock-commands') {
@@ -567,13 +569,13 @@ function setSlots(slots, then) {
     guard('This change', () => { applySlots(wanted, notes); then?.(); });
   } else {
     applySlots(wanted, notes);
-    if (notes.length && wanted.rom === 'leapnext') say(`LeapNext needs 512K and the SCLD 2. ${notes.join(' ')}`);   // nothing restarts, so say it here
+    if (notes.length && Object.hasOwn(LEAPNEXT_NAMES, wanted.rom)) say(`${LEAPNEXT_NAMES[wanted.rom]} needs 512K and the SCLD 2. ${notes.join(' ')}`);   // nothing restarts, so say it here
     then?.();
   }
 }
 
 function applySlots(slots, notes = []) {
-  slots = leapNextNeeds(slots).slots;            // LeapNext is never fitted below its need, whichever way the slots came
+  slots = leapNextNeeds(slots).slots;            // LeapNext or LeapNext-C is never fitted below its need, whichever way the slots came
   const romChanged = slots.rom !== settings.slots.rom, rebuild = restarts(slots);
   if (slots.speed !== settings.slots.speed) cap = null;      // a new choice of speed is looked at afresh
   settings.slots = { ...slots };
@@ -830,7 +832,9 @@ function showSettings() {
   $('joystick').setAttribute('aria-pressed', String(joystickOn()));
   $('help').textContent = (joystickOn() ? 'Arrows and Space work joystick 1: Space does NOT type  ·  ' : '') + profile().help
     + (MAC ? '  ·  Cmd+V = paste' : '  ·  Ctrl+V = paste (right Ctrl+V = SYMBOL SHIFT+V)');
-  $('help').title = profile() === PROFILES.leap
+  $('help').title = profile() === PROFILES.leapnextc
+    ? 'Punctuation types itself, { } [ ] | ~ and backslash too. F1 to F4 are the editor\'s own keys (run, list, save, load); F5 empties the line. Tab brings back the last command.'
+    : profile() === PROFILES.leap
     ? 'Punctuation types itself. F1 to F4 type commands on the editor\'s empty last line. Keys Leap has no use for, such as Tab and Alt, do nothing.'
     : 'Shift = CAPS SHIFT, Caps Lock, Backspace = DELETE, Page Up / Down = TRUE / INVERSE VIDEO, Windows key = GRAPH (if your desktop lets it through). Punctuation types itself. F1 to F4 type commands at the start of a line.';
 }
@@ -1046,6 +1050,8 @@ async function start() {
   bundledRoms = { stock: await pair('ts2068'), 'leap-v2': await pair('leap') };
   // LeapNext: HOME, EXROM and its command-ROM banks (the same slot as commands.bin); no video ROM (video stays unset).
   bundledRoms.leapnext = { home: await rom('leapnext-0.rom'), ex: await rom('leapnext-1.rom'), commands: await rom('leapnext-banks.bin') };
+  // LeapNext-C: the same three parts, and no video ROM either.
+  bundledRoms.leapnextc = { home: await rom('leapnextc-0.rom'), ex: await rom('leapnextc-1.rom'), commands: await rom('leapnextc-banks.bin') };
   bundledRoms['stock-commands'] = { ...bundledRoms.stock, commands: await rom('commands.bin'), video: await videoRom() };
   store = await openStore();
   if (second) store = { ...store, set: async () => {}, remove: async () => {} };

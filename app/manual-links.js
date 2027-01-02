@@ -7,6 +7,7 @@ const MANUALS = {
   'stock-commands': { href: 'manual/index.html', top: '* manual', link: '* commands manual', title: 'Every * command and changed BASIC word, with examples' },
   'leap-v2': { href: 'manual/leap-v2.html', top: 'Leap manual', link: 'Leap V2 manual', title: 'The 2068-Leap V2 user manual' },
   leapnext: { href: 'manual/leapnext.html', top: 'LeapNext manual', link: 'LeapNext manual', title: 'The LeapNext user manual (a draft)' },
+  leapnextc: { ...LAB, title: 'There is no LeapNext-C manual here yet. This page covers the lab and the * commands ROM, not LeapNext-C.' },
 };
 const OWN = { ...LAB, title: 'There is no manual for your own ROM files. This page covers the lab and the * commands ROM.' };
 

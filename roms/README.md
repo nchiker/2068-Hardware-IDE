@@ -85,3 +85,51 @@ On the FPGA board (as this project's `docs/DEVELOPER_GUIDE.md` and `docs/STATUS.
 - The network part is in the published download, but has passed on the board only with a pretend helper: no real connection is possible yet.
 - Not in the published download: the RAM disk `m:`. `HIT(n, m)` answers 0.
 - The second sound chip and the new keys (USB keyboard only) are built, not tried from LeapNext on the board.
+
+## LeapNext-C (dev ROM choice, 2026-12-30, refreshed 2027-01-02)
+`leapnextc-0.rom` (16K HOME), `leapnextc-1.rom` (8K EXROM) and `leapnextc-banks.bin` (64K, eight 8K command-ROM banks) are
+built by the owner's LeapNext-C project (`~/Projects/LeapNext-C`, `node tools/build.mjs`), commit `4e927a3`, build id
+`e019d7ba5a6a`, copied unchanged from its `out/build/`. It is a C editor on LeapNext's platform: it types, lists, saves and
+loads C text, and `RUN` compiles and runs it. SHA-256:
+
+| File | SHA-256 |
+|---|---|
+| `leapnextc-0.rom` | `e019d7ba5a6a7a6878445107efca0f713bd0f3876930b8c79a57e971b9e15377` |
+| `leapnextc-1.rom` | `ebf1487b2a2cc3d73919692e20d5d319c5f00b84b9637f429a6eb2687ca5bc1d` |
+| `leapnextc-banks.bin` | `e5446d0a35001860f8e244890c16c4418d68b62540511e4a4daaf9b3e0bdc56f` |
+
+Choosing it fits the SCLD 2 and at least 512K of added memory (it refuses to start with less); no video ROM comes with it.
+
+What a program can do (LeapNext-C's `docs/MANUAL.md` and `docs/DIFFERENCES.md`, at that commit):
+- The C library is built into the ROM, 95 names (`docs/leap.h`): among other things a program can print, read keys, use
+  strings and the heap, use files, plot and draw, and make sound. `#include <leap.h>` is accepted and
+  `#include "file.h"` reads a file from `c:` or `m:`; no other `<...>` header can be included.
+- `long`, `unsigned long` and `float` work; `switch` on a `long` is not taken (error 1).
+- `mode(n)` takes LeapNext's picture modes 0-6; every `RUN` starts in mode 4. A program that ends in another mode keeps
+  its screen until a key; then the editor returns and the report (such as `EXIT n`) is shown.
+- There is no BASIC and no tape. It has its own manual, `docs/MANUAL.md` in the LeapNext-C project; it is not published
+  and is not a page of this lab.
+
+In the lab `c:` works, and so does the RAM disk `m:` once `RAMDISK 64` (or another size) has made it; without one,
+`SAVE` and `LOAD` on `m:` say `RUNTIME ERROR 21` (tried 2027-01-02). **Not tried on a Pi 400.** The owner has run earlier
+builds on the FPGA board; **these images have not been tried on the board.** The sound was not listened to. No real
+network has been tried.
+
+LeapNext-C's repository is private, so its source, manual and other documents named here are not public. The owner decided
+on 2027-01-02 to publish these built images in this repository.
+
+Licence: MIT, `LICENSE-LEAPNEXTC.txt` (LeapNext-C's own `LICENSE`). What LeapNext-C's `NOTICE.md` says the images hold
+that is not all its own work:
+- Code from LeapNext (which grew from 2068 Leap V2), and the compiler, runtime, keyword tables and highlighting rules from
+  Leap-C, all MIT, same owner.
+- **A 14-byte run of font data in `leapnextc-0.rom` (at `$04D4`) that also occurs in the stock TS2068 HOME ROM** (at `$3EE0`
+  there; 10 bytes once the repeated bytes at its ends are trimmed). One 11-byte run, block graphics stated to be clean-room
+  code, matches too (at `$034C`; stock `$067B`).
+
+Compared again for these three images (2027-01-02) with `ts2068-0.rom` and `ts2068-1.rom`, and with the Spectrum 48K,
+TC2048 and TC2068 ROMs: every run of 12 or more equal bytes, set aside if fewer than 12 remain once the repeated bytes at
+both ends are trimmed. No run is left. The 14-byte font run is among those set aside; the 11-byte run is below the limit.
+That was a byte comparison, not a legal opinion.
+
+Refresh the three files from a newer LeapNext-C build (and say the new commit and build id here); `tests/leapnextc.mjs`
+fails if the hashes here and the files disagree.
